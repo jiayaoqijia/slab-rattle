@@ -1,0 +1,64 @@
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+use Rattle.slab.crate.given {𝓁} as asked_for
+from Rattle.slab.crate.given {𝓁} use Slab-is_parametric-goal
+from Rattle.slab.crate.proofs.Threads use Rebuilt, Trimming
+from Rattle.slab.specs use Threaded, link, links
+from Rattle.slab.contracts {𝓁} use threads-Entry-read
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, number, pair
+from RattleOwnership.Model use left_of, number_of, right_of, unlisted
+from native.List use length
+from std.List use List, [], map, ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+
+-- What an entry leads to doesn't depend on how a value is read.
+mod _ {A B : Type 0} (declarations : _) (f : _) (g : _) (ends : Ends) where
+  link_at : (variant : ℕ) (rest : Model)
+      → link (threads-Entry-read declarations A ends f (pair (number variant) rest))
+        ≡ link (threads-Entry-read declarations B ends g (pair (number variant) rest))
+  link_at zero _ = refl
+  link_at (suc _) _ = refl
+
+  same_links : (entries : List Model)
+      → links (map (threads-Entry-read declarations A ends f) entries)
+        ≡ links (map (threads-Entry-read declarations B ends g) entries)
+  same_links [] = refl
+  same_links (entry ∷ rest) =
+      cc only (link_at (number_of (left_of entry)) (right_of entry), same_links rest)
+
+pub Slab-is_parametric : Slab-is_parametric-goal
+Slab-is_parametric declarations T ends read model =
+    let entries = unlisted (left_of (right_of model)) in
+    let len = number_of (left_of (right_of (right_of model))) in
+    let next = number_of (left_of (right_of (right_of (right_of model)))) in
+    (λ it. record {
+      lower = record {
+        threaded = subst (λ these. Threaded these len next)
+            (same_links declarations read_code read ends entries) it.lower.threaded;
+      };
+    },
+      λ it. record {
+        lower = record {
+          threaded = subst (λ these. Threaded these len next)
+              (same_links declarations read read_code ends entries) it.lower.threaded;
+        };
+      })
+
+-- What was taken off so far was vacant.
+abbrev pub threads-trim : (g : _) → asked_for.threads-trim-given g
+threads-trim _ = record {
+  loop-entries = λ now. Trimming now.args.entries.old now.entries.old;
+  loop-entries-measure = λ now. length now.entries;
+}
+
+-- The vacant entries from `index` on are threaded, and `left` are below it.
+abbrev pub threads-rebuild : (g : _) → asked_for.threads-rebuild-given g
+threads-rebuild _ = record {
+  loop-left = λ now. Rebuilt now.args.entries.old now.entries.old now.next now.index now.left;
+  loop-left-measure = λ now. now.index;
+}

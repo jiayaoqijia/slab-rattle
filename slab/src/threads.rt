@@ -1,0 +1,44 @@
+//! The entries of a slab. The vacant ones form a list, which each threads to the next.
+
+/// The last vacant entry has the number of entries in place of a next one.
+#[derive(Drop)]
+pub(crate) enum Entry<T> {
+    Vacant(usize),
+    Occupied(T),
+}
+
+/// Takes off the vacant entries at the end.
+pub(crate) fn trim<T>(entries: &mut Vec<Entry<T>>)
+    ensures { specs.Trims entries.old entries.new }
+{
+    loop {
+        match entries.pop() {
+            Some(Entry::Vacant(_)) => {}
+            Some(Entry::Occupied(value)) => {
+                entries.push(Entry::Occupied(value));
+                return;
+            }
+            None => return,
+        }
+    }
+}
+
+/// Threads the vacant entries again, from the lowest to the highest, and returns the first.
+pub(crate) fn rebuild<T>(entries: &mut [Entry<T>], occupied: usize) -> usize
+    requires { occupied ≡ specs.occupied (specs.links entries.old) }
+    ensures slots { specs.slots entries.new ≡ specs.slots entries.old }
+    ensures threads { specs.Chain (specs.links entries.new) result (specs.vacant_from 0 (specs.slots entries.old)) }
+{
+    let mut next = entries.len();
+    let mut index = entries.len();
+    let mut left = entries.len() - occupied;
+    while left > 0 {
+        index -= 1;
+        if let Entry::Vacant(after) = &mut entries[index] {
+            *after = next;
+            next = index;
+            left -= 1;
+        }
+    }
+    next
+}

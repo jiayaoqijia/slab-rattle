@@ -1,0 +1,140 @@
+-- Giving memory back.
+from RattleGenerated.Prelude use ThisTarget
+mod Shrinking {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.slab.crate.needs {𝓁} as needs
+from Rattle.slab.crate.proofs.Threads use
+    Rebuilt, all_counted, rebuilt_first, rebuilt_full, rebuilt_last, rebuilt_vacant, set_same, shown, shrinks,
+    some_below, trims_stop, trims_vacant
+from Rattle.slab.specs use Chain, Threaded, Trims, links, shrunk, slots, vacant_from
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from native.List use get_elem?, length, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub threads-trim-returns-in-Occupied : needs.threads-trim-returns-in-Occupied-goal
+threads-trim-returns-in-Occupied _ known =
+    subst (Trims known.args.entries.old) (sym known.push.ensures.value)
+      (trims_stop known.args.entries.old known.loop-entries.entries known.borrow-pop.new known.in-Occupied.field-0
+        known.loop-entries.invariant
+        (sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is) known.pop.ensures.rest)
+
+pub threads-trim-loop-entries-preserved : needs.threads-trim-loop-entries-preserved-goal
+threads-trim-loop-entries-preserved _ known =
+    trims_vacant known.args.entries.old known.loop-entries.entries known.borrow-pop.new known.in-Vacant.field-0
+      known.loop-entries.invariant
+      (sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Vacant.is) known.pop.ensures.rest
+
+pub threads-rebuild-overflow_sub-left : needs.threads-rebuild-overflow_sub-left-goal
+threads-rebuild-overflow_sub-left _ known =
+    omega only (known.requires, known.len.ensures.value, all_counted 0 known.args.entries.old)
+
+pub threads-rebuild-loop-left-init : needs.threads-rebuild-loop-left-init-goal
+threads-rebuild-loop-left-init _ known =
+    rebuilt_first known.args.entries.old known.len-next.result known.len-index.result known.left.result
+      known.len-next.ensures.value known.len-index.ensures.value
+      (omega only (known.left.is, known.requires, known.len.ensures.value, all_counted 0 known.args.entries.old))
+
+pub threads-rebuild-loop-left-preserved : needs.threads-rebuild-loop-left-preserved-goal
+threads-rebuild-loop-left-preserved _ known =
+    let before = known.args.entries.old in
+    let now = known.loop-left.entries in
+    let above : known.loop-left.index ≡ suc known.index.result =
+      omega only (known.index.is, some_below before now known.loop-left.next known.loop-left.index known.loop-left.left
+        known.loop-left.invariant known.loop-left-test.is) in
+    let h : Rebuilt before now known.loop-left.next (suc known.index.result) known.loop-left.left =
+      subst (λ it. Rebuilt before now known.loop-left.next it known.loop-left.left) above known.loop-left.invariant in
+    elim known.after-match-entries.branch [
+      | inl way ↦
+          let written = set now known.index.result (Vacant known.loop-left.next) in
+          let these : set now known.index.result known.borrow-entries.new ≡ written =
+            ap (set now known.index.result) (way.end-value ∙ ap Vacant way.end-after) in
+          subst (λ it. Rebuilt before it known.after-match-entries.next known.index.result known.after-match-entries.left)
+            (sym these)
+            (subst (λ it. Rebuilt before written it known.index.result known.after-match-entries.left) (sym way.next-is)
+              (subst (λ it. Rebuilt before written known.index.result known.index.result it)
+                (sym (way.left-is ∙ way.left-2.is))
+                (rebuilt_vacant before now known.loop-left.next known.index.result known.loop-left.left way.in-Vacant.field-0
+                  h (known.element-entries.is ∙ ap some way.in-Vacant.is))))
+      | inr way ↦
+          let these : set now known.index.result known.borrow-entries.new ≡ now =
+            set_same now known.index.result known.borrow-entries.new
+              (known.element-entries.is ∙ ap some (sym way.end-value)) in
+          subst (λ it. Rebuilt before it known.after-match-entries.next known.index.result known.after-match-entries.left)
+            (sym these)
+            (subst (λ it. Rebuilt before now it known.index.result known.after-match-entries.left) (sym way.next-is)
+              (subst (λ it. Rebuilt before now known.loop-left.next known.index.result it) (sym way.left-is)
+                (rebuilt_full before now known.loop-left.next known.index.result known.loop-left.left
+                  way.in-Occupied.field-0 h (known.element-entries.is ∙ ap some way.in-Occupied.is))))
+    ]
+
+pub threads-rebuild-returns-clause-threads : needs.threads-rebuild-returns-clause-threads-goal
+threads-rebuild-returns-clause-threads _ known =
+    let none_left : known.loop-left.left ≡ 0 = omega only known.loop-left-test.is in
+    subst (λ it. Chain (links it) known.loop-left.next (vacant_from 0 (slots known.args.entries.old)))
+      (sym known.end-entries)
+      (rebuilt_last known.args.entries.old known.loop-left.entries known.loop-left.next known.loop-left.index
+        (subst (Rebuilt known.args.entries.old known.loop-left.entries known.loop-left.next known.loop-left.index)
+          none_left known.loop-left.invariant))
+
+-- Either the last key had a value already, or the list was made anew.
+pub impl-Slab-T-shrink_to_fit-invariant_of-self : needs.impl-Slab-T-shrink_to_fit-invariant_of-self-goal
+impl-Slab-T-shrink_to_fit-invariant_of-self _ known =
+    let way :
+          ((length known.borrow-trim.new ≢ length known.fields_of-self.entries)
+            × (slots known.borrow-shrink_to_fit.new ≡ slots known.borrow-trim.new)
+            × Chain (links known.borrow-shrink_to_fit.new) known.if-len-before.self-next (vacant_from 0 (slots known.borrow-trim.new)))
+          ⊎ ((length known.borrow-trim.new ≡ length known.fields_of-self.entries)
+            × (known.borrow-shrink_to_fit.new ≡ known.borrow-trim.new) × (known.if-len-before.self-next ≡ known.fields_of-self.next)) =
+      elim known.if-len-before.branch [
+        | inl new ↦
+            let these : known.borrow-shrink_to_fit.new ≡ new.borrow.new =
+              known.shrink_to_fit.ensures.value ∙ new.self-entries-is ∙ new.as_mut_slice.ensures.after ∙ new.end-value in
+            let from = new.as_mut_slice.ensures.before in
+            inl ((λ same. new.if-len-before.is (known.len.ensures.value ∙ same ∙ sym known.len-before.ensures.value)),
+              ap slots these ∙ new.rebuild-next.ensures.slots ∙ ap slots from,
+              subst (λ it. Chain (links it) known.if-len-before.self-next (vacant_from 0 (slots known.borrow-trim.new))) (sym these)
+                (subst (λ it. Chain (links new.borrow.new) it (vacant_from 0 (slots known.borrow-trim.new))) (sym new.self-next-is)
+                  (subst (λ it. Chain (links new.borrow.new) new.rebuild-next.result (vacant_from 0 (slots it))) from
+                    new.rebuild-next.ensures.threads)))
+        | inr same ↦
+            inr (sym known.len.ensures.value ∙ same.if-len-before.is ∙ known.len-before.ensures.value,
+              known.shrink_to_fit.ensures.value ∙ same.self-entries-is, same.self-next-is)
+      ] in
+    record {
+      threaded = (shrinks known.fields_of-self.entries known.borrow-trim.new known.borrow-shrink_to_fit.new
+        known.fields_of-self.len known.fields_of-self.next known.if-len-before.self-next
+        known.invariant_of-self.threaded known.trim.ensures.value way).0;
+    }
+
+pub impl-Slab-T-shrink_to_fit-returns : needs.impl-Slab-T-shrink_to_fit-returns-goal
+impl-Slab-T-shrink_to_fit-returns _ known =
+    let way :
+          ((length known.borrow-trim.new ≢ length known.fields_of-self.entries)
+            × (slots known.borrow-shrink_to_fit.new ≡ slots known.borrow-trim.new)
+            × Chain (links known.borrow-shrink_to_fit.new) known.if-len-before.self-next (vacant_from 0 (slots known.borrow-trim.new)))
+          ⊎ ((length known.borrow-trim.new ≡ length known.fields_of-self.entries)
+            × (known.borrow-shrink_to_fit.new ≡ known.borrow-trim.new) × (known.if-len-before.self-next ≡ known.fields_of-self.next)) =
+      elim known.if-len-before.branch [
+        | inl new ↦
+            let these : known.borrow-shrink_to_fit.new ≡ new.borrow.new =
+              known.shrink_to_fit.ensures.value ∙ new.self-entries-is ∙ new.as_mut_slice.ensures.after ∙ new.end-value in
+            let from = new.as_mut_slice.ensures.before in
+            inl ((λ same. new.if-len-before.is (known.len.ensures.value ∙ same ∙ sym known.len-before.ensures.value)),
+              ap slots these ∙ new.rebuild-next.ensures.slots ∙ ap slots from,
+              subst (λ it. Chain (links it) known.if-len-before.self-next (vacant_from 0 (slots known.borrow-trim.new))) (sym these)
+                (subst (λ it. Chain (links new.borrow.new) it (vacant_from 0 (slots known.borrow-trim.new))) (sym new.self-next-is)
+                  (subst (λ it. Chain (links new.borrow.new) new.rebuild-next.result (vacant_from 0 (slots it))) from
+                    new.rebuild-next.ensures.threads)))
+        | inr same ↦
+            inr (sym known.len.ensures.value ∙ same.if-len-before.is ∙ known.len-before.ensures.value,
+              known.shrink_to_fit.ensures.value ∙ same.self-entries-is, same.self-next-is)
+      ] in
+    known.end-self
+    ∙ (shrinks known.fields_of-self.entries known.borrow-trim.new known.borrow-shrink_to_fit.new
+      known.fields_of-self.len known.fields_of-self.next known.if-len-before.self-next
+      known.invariant_of-self.threaded known.trim.ensures.value way).1
+    ∙ ap shrunk (sym known.fields_of-self.is)

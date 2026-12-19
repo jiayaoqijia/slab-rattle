@@ -1,0 +1,653 @@
+-- The list of vacant entries, and what a change of one entry does to it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set_other, at_set_same, drop_at, has_some, is_nil, same_or_not, with_last
+from Rattle.core.specs.Sequences.Slice use GetsOr, IsKept, LendsAt
+from Rattle.slab.specs use
+    Chain, Slab, Threaded, Trims, attach, changed, count, flat, get, has, inserted, is_some, link, links, occupied, pairs_from,
+    removed, shrunk, slot, slots, trimmed, vacant_from, vacant_key, walk
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from RattleOwnership.References use MutValue
+from native.Bool use eqb
+from native.List use
+    drop, drop_of_length-le, get_elem?, get_elem?-eq-none, length, length-map, length-set, lengths, map-set,
+    set, take, take_of_length-le
+from std.Bool use cond, false, false≢true, true
+from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+mod _ {A : Type 0} where
+  pub is_list : {x y : A} {xs ys : List A} → x ≡ y → xs ≡ ys → x ∷ xs ≡ y ∷ ys
+  is_list e f = cc only (e, f)
+
+  pub set_same : (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x → set list i x ≡ list
+  set_same [] _ _ e = absurd (none-ne-some _ e)
+  set_same (y ∷ rest) zero x e = is_list (sym (some-injective _ _ e)) refl
+  set_same (y ∷ rest) (suc i) x e = is_list refl (set_same rest i x e)
+
+  pub length_one : (list : List A) (x : A) → length (list ++ [ x ]) ≡ suc (length list)
+  length_one list x = grind only (lengths)
+
+mod _ {A B : Type 0} (f : A → B) where
+  pub at_map : (list : List A) (i : ℕ) {x : A} → get_elem? list i ≡ some x → get_elem? (map f list) i ≡ some (f x)
+  at_map [] _ e = absurd (none-ne-some _ e)
+  at_map (_ ∷ _) zero e = ap (λ it. some (f it)) (some-injective _ _ e)
+  at_map (_ ∷ rest) (suc i) e = at_map rest i e
+
+  pub from_map : (list : List A) (i : ℕ) {y : B}
+      → get_elem? (map f list) i ≡ some y
+      → (x : A) × (get_elem? list i ≡ some x) × (f x ≡ y)
+  from_map [] _ e = absurd (none-ne-some _ e)
+  from_map (x ∷ _) zero e = (x, refl, some-injective _ _ e)
+  from_map (_ ∷ rest) (suc i) e = from_map rest i e
+
+-- ---- Chains
+
+abbrev Avoids : (key : ℕ) (keys : List ℕ) → Type 0
+Avoids _ [] = Unit {0}
+Avoids key (other ∷ rest) = (other ≢ key) × Avoids key rest
+
+mod _ (links : List (Option ℕ)) where
+  unique : (next : ℕ) (one other : List ℕ) → Chain links next one → Chain links next other → one ≡ other
+  unique _ [] [] _ _ = refl
+  unique next [] (key ∷ rest) h k = absurd (omega only (h, k.0, at_bound links key k.2))
+  unique next (key ∷ rest) [] h k = absurd (omega only (k, h.0, at_bound links key h.2))
+  unique next (key ∷ rest) (other ∷ more) h k =
+      let same : key ≡ other = sym h.0 ∙ k.0 in
+      let both : some (some h.1) ≡ some (some k.1) =
+        sym h.2 ∙ ap (λ it. get_elem? links it) same ∙ k.2 in
+      let after : h.1 ≡ k.1 = some-injective _ _ (some-injective _ _ both) in
+      is_list same (unique h.1 rest more h.3 (subst (λ it. Chain links it more) (sym after) k.3))
+
+  -- Either the key isn't in the list, or a part that is no longer starts there.
+  seek : (key next : ℕ) (keys : List ℕ)
+      → Chain links next keys
+      → Avoids key keys ⊎ ((post : List ℕ) × Chain links key (key ∷ post) × length post < length keys)
+  seek _ _ [] _ = inl tt
+  seek key next (first ∷ rest) h =
+      elim (same_or_not first key) [
+        | inl same ↦
+            let here : Chain links first (first ∷ rest) = (refl, h.1, h.2, h.3) in
+            inr (rest, subst (λ it. Chain links it (it ∷ rest)) same here, grind only (lengths))
+        | inr other ↦
+            elim (seek key h.1 rest h.3) [
+              | inl avoids ↦ inl (other, avoids)
+              | inr found ↦ inr (found.0, found.1, grind only (lengths, found.2))
+            ]
+      ]
+
+  not_again : (key : ℕ) (rest : List ℕ) (after : ℕ)
+      → get_elem? links key ≡ some (some after)
+      → Chain links after rest
+      → Avoids key rest
+  not_again key rest after leads h =
+      elim (seek key after rest h) [
+        | inl avoids ↦ avoids
+        | inr found ↦
+            let whole : key ∷ found.0 ≡ key ∷ rest =
+              unique key (key ∷ found.0) (key ∷ rest) found.1 (refl, after, leads, h) in
+            let longer : suc (length found.0) ≡ suc (length rest) = ap length whole in
+            absurd (omega only (found.2, longer))
+      ]
+
+  -- An entry with a value isn't in the list.
+  full_avoids : (key next : ℕ) (keys : List ℕ)
+      → get_elem? links key ≡ some none
+      → Chain links next keys
+      → Avoids key keys
+  full_avoids _ _ [] _ _ = tt
+  full_avoids key next (first ∷ rest) full h =
+      ((λ same.
+        let both : some (some h.1) ≡ some none = sym h.2 ∙ ap (λ it. get_elem? links it) same ∙ full in
+        none-ne-some _ (sym (some-injective _ _ both))),
+        full_avoids key h.1 rest full h.3)
+
+  chain_set : (key next : ℕ) (value : Option ℕ) (keys : List ℕ)
+      → Avoids key keys
+      → Chain links next keys
+      → Chain (set links key value) next keys
+  chain_set key next value [] _ h = h ∙ sym (length-set links key value)
+  chain_set key next value (first ∷ rest) avoids h =
+      (h.0, h.1, at_set_other links key first value avoids.0 ∙ h.2, chain_set key h.1 value rest avoids.1 h.3)
+
+  walk_is : (fuel next : ℕ) (keys : List ℕ) → length keys ≤ fuel → Chain links next keys → walk fuel links next ≡ keys
+  walk_is zero _ [] _ _ = refl
+  walk_is zero _ (_ ∷ _) few _ = absurd (grind only (few, lengths))
+  walk_is (suc fuel) next [] _ h =
+      let past : get_elem? links next ≡ none = get_elem?-eq-none links (omega only h) in
+      rw past
+  walk_is (suc fuel) next (key ∷ rest) few h =
+      let leads : get_elem? links next ≡ some (some h.1) = ap (λ it. get_elem? links it) h.0 ∙ h.2 in
+      rw leads (is_list h.0 (walk_is fuel h.1 rest (grind only (few, lengths)) h.3))
+
+-- ---- How many entries have a value
+
+occupied_bound : (links : List (Option ℕ)) → occupied links ≤ length links
+occupied_bound [] = omega
+occupied_bound (none ∷ rest) = grind only (occupied_bound rest)
+occupied_bound (some _ ∷ rest) = grind only (occupied_bound rest)
+
+pub occupied_one : (links : List (Option ℕ)) → occupied (links ++ [ none ]) ≡ suc (occupied links)
+occupied_one [] = refl
+occupied_one (none ∷ rest) = ap suc (occupied_one rest)
+occupied_one (some _ ∷ rest) = occupied_one rest
+
+pub occupied_vacant : (links : List (Option ℕ)) (next : ℕ) → occupied (links ++ [ some next ]) ≡ occupied links
+occupied_vacant [] _ = refl
+occupied_vacant (none ∷ rest) next = ap suc (occupied_vacant rest next)
+occupied_vacant (some _ ∷ rest) next = occupied_vacant rest next
+
+occupied_put : (links : List (Option ℕ)) (i : ℕ) {after : ℕ}
+    → get_elem? links i ≡ some (some after)
+    → occupied (set links i none) ≡ suc (occupied links)
+occupied_put [] _ e = absurd (none-ne-some _ e)
+occupied_put (none ∷ _) zero e = absurd (none-ne-some _ (some-injective _ _ e))
+occupied_put (some _ ∷ _) zero _ = refl
+occupied_put (none ∷ rest) (suc i) e = ap suc (occupied_put rest i e)
+occupied_put (some _ ∷ rest) (suc i) e = occupied_put rest i e
+
+occupied_taken : (links : List (Option ℕ)) (i next : ℕ)
+    → get_elem? links i ≡ some none
+    → suc (occupied (set links i (some next))) ≡ occupied links
+occupied_taken [] _ _ e = absurd (none-ne-some _ e)
+occupied_taken (none ∷ _) zero _ _ = refl
+occupied_taken (some _ ∷ _) zero _ e = absurd (none-ne-some _ (sym (some-injective _ _ e)))
+occupied_taken (none ∷ rest) (suc i) next e = ap suc (occupied_taken rest i next e)
+occupied_taken (some _ ∷ rest) (suc i) next e = occupied_taken rest i next e
+
+-- ---- The vacant keys in order
+
+avoids_from : {A : Type 0} (key from : ℕ) (slots : List (Option A)) → key < from → Avoids key (vacant_from from slots)
+avoids_from _ _ [] _ = tt
+avoids_from key from (some _ ∷ rest) below = avoids_from key (suc from) rest (omega only below)
+avoids_from key from (none ∷ rest) below = (λ same. omega only (same, below), avoids_from key (suc from) rest (omega only below))
+
+mod _ {A : Type 0} where
+  pub vacant_split : (from i : ℕ) (slots : List (Option A))
+      → i ≤ length slots
+      → vacant_from from slots ≡ vacant_from from (take i slots) ++ vacant_from (from + i) (drop i slots)
+  vacant_split from zero slots _ = ap (λ it. vacant_from it slots) omega
+  vacant_split from (suc i) [] past = absurd (grind only (past, lengths))
+  vacant_split from (suc i) (some _ ∷ rest) past =
+      vacant_split (suc from) i rest (grind only (past, lengths))
+      ∙ ap (λ it. vacant_from (suc from) (take i rest) ++ vacant_from it (drop i rest)) omega
+  vacant_split from (suc i) (none ∷ rest) past =
+      is_list refl (vacant_split (suc from) i rest (grind only (past, lengths))
+        ∙ ap (λ it. vacant_from (suc from) (take i rest) ++ vacant_from it (drop i rest)) omega)
+
+  -- One more slot, at the end.
+  pub vacant_more : (from i : ℕ) (slots : List (Option A))
+      → get_elem? slots i ≡ some none
+      → length (vacant_from from (take (suc i) slots)) ≡ suc (length (vacant_from from (take i slots)))
+  vacant_more _ _ [] e = absurd (none-ne-some _ e)
+  vacant_more _ zero (none ∷ _) _ = refl
+  vacant_more _ zero (some _ ∷ _) e = absurd (none-ne-some _ (sym (some-injective _ _ e)))
+  vacant_more from (suc i) (none ∷ rest) e = ap suc (vacant_more (suc from) i rest e)
+  vacant_more from (suc i) (some _ ∷ rest) e = vacant_more (suc from) i rest e
+
+  pub vacant_same : (from i : ℕ) (slots : List (Option A)) {value : A}
+      → get_elem? slots i ≡ some (some value)
+      → length (vacant_from from (take (suc i) slots)) ≡ length (vacant_from from (take i slots))
+  vacant_same _ _ [] e = absurd (none-ne-some _ e)
+  vacant_same _ zero (none ∷ _) e = absurd (none-ne-some _ (some-injective _ _ e))
+  vacant_same _ zero (some _ ∷ _) _ = refl
+  vacant_same from (suc i) (none ∷ rest) e = ap suc (vacant_same (suc from) i rest e)
+  vacant_same from (suc i) (some _ ∷ rest) e = vacant_same (suc from) i rest e
+
+  pub trimmed_none : (slots : List (Option A)) → trimmed (slots ++ [ none ]) ≡ trimmed slots
+  trimmed_none [] = refl
+  trimmed_none (slot ∷ rest) = ap (attach slot) (trimmed_none rest)
+
+  attached : (slot : Option A) (rest : List (Option A)) → 0 < length rest → attach slot rest ≡ slot ∷ rest
+  attached (some _) _ _ = refl
+  attached none [] none_left = absurd (omega only none_left)
+  attached none (_ ∷ _) _ = refl
+
+  pub trimmed_some : (slots : List (Option A)) (value : A) → trimmed (slots ++ [ some value ]) ≡ slots ++ [ some value ]
+  trimmed_some [] _ = refl
+  trimmed_some (slot ∷ rest) value =
+      ap (attach slot) (trimmed_some rest value)
+      ∙ attached slot (rest ++ [ some value ]) (omega only (length_one rest (some value)))
+
+-- ---- Entries
+
+mod _ {T : Type 0} where
+  -- What a contract sees of a slab with these fields.
+  abbrev pub shown : (entries : List (threads-Entry T)) (next : ℕ) → Slab T
+  shown entries next = record { slots = slots entries; vacant = walk (length entries) (links entries) next }
+
+  abbrev pub made : List (Option T) → List ℕ → Slab T
+  made these keys = record { slots = these; vacant = keys }
+
+  same_slab : {one other : List (Option T)} {keys more : List ℕ}
+      → one ≡ other
+      → keys ≡ more
+      → made one keys ≡ made other more
+  same_slab e f = cc only (e, f)
+
+  pub count_is : (key : ℕ) (entries : List (threads-Entry T))
+      → length (pairs_from key (slots entries)) ≡ occupied (links entries)
+  count_is _ [] = refl
+  count_is key (Occupied _ ∷ rest) = ap suc (count_is (suc key) rest)
+  count_is key (Vacant _ ∷ rest) = count_is (suc key) rest
+
+  -- The list is what a contract sees as the vacant keys.
+  pub shown_is : (entries : List (threads-Entry T)) (next : ℕ) (keys : List ℕ)
+      → length keys ≤ length entries
+      → Chain (links entries) next keys
+      → shown entries next ≡ made (slots entries) keys
+  shown_is entries next keys few h = same_slab refl (walk_is (links entries) (length entries) next keys few h)
+
+  at_slot : (entries : List (threads-Entry T)) (key : ℕ) {entry : threads-Entry T}
+      → get_elem? entries key ≡ some entry
+      → get_elem? (slots entries) key ≡ some (slot entry)
+  at_slot entries key e = at_map slot entries key e
+
+  -- What is under a key, from its entry.
+  pub get_is : (entries : List (threads-Entry T)) (next key : ℕ) {entry : threads-Entry T}
+      → get_elem? entries key ≡ some entry
+      → get (shown entries next) key ≡ slot entry
+  get_is entries next key e = ap flat (at_slot entries key e)
+
+  pub get_past : (entries : List (threads-Entry T)) (next key : ℕ)
+      → length entries ≤ key
+      → get (shown entries next) key ≡ none
+  get_past entries next key past =
+      ap flat (get_elem?-eq-none (slots entries) (omega only (past, length-map entries slot)))
+
+  mod _ (entries : List (threads-Entry T)) (len next : ℕ) (held : Threaded (links entries) len next) where
+    size : length (links entries) ≡ length entries
+    size = length-map entries link
+
+    shown_keys : shown entries next ≡ made (slots entries) held.1
+    shown_keys = shown_is entries next held.1 (omega only (held.3, size)) held.2
+
+    pub fits : len ≤ length entries
+    fits = omega only (held.3, size)
+
+    pub counted : len ≡ count (shown entries next)
+    counted = held.0 ∙ sym (count_is 0 entries)
+
+    -- The next key is the first vacant one, or else a new one.
+    pub key_is : next ≡ vacant_key (shown entries next)
+    key_is = first held.1 held.2 shown_keys
+      where
+        first : (keys : List ℕ)
+            → Chain (links entries) next keys
+            → shown entries next ≡ made (slots entries) keys
+            → next ≡ vacant_key (shown entries next)
+        first [] h e = rw e (h ∙ size ∙ sym (length-map entries slot))
+        first (_ ∷ _) h e = rw e h.0
+
+    -- If it isn't a new one, its entry is vacant.
+    pub is_vacant : next ≢ length entries → (after : ℕ) × (get_elem? entries next ≡ some (Vacant after))
+    is_vacant other = first held.1 held.2
+      where
+        first : (keys : List ℕ)
+            → Chain (links entries) next keys
+            → (after : ℕ) × (get_elem? entries next ≡ some (Vacant after))
+        first [] h = absurd (other (h ∙ size))
+        first (key ∷ _) h =
+            let leads : get_elem? (links entries) next ≡ some (some h.1) = ap (λ it. get_elem? (links entries) it) h.0 ∙ h.2 in
+            let found = from_map link entries next leads in
+            only_vacant found.0 found.1 found.2
+          where
+            only_vacant : {after : ℕ} (entry : threads-Entry T)
+                → get_elem? entries next ≡ some entry
+                → link entry ≡ some after
+                → (after : ℕ) × (get_elem? entries next ≡ some (Vacant after))
+            only_vacant (Vacant after) e _ = (after, e)
+            only_vacant (Occupied _) _ e = absurd (none-ne-some _ e)
+
+    pub pushed : (value : T)
+        → next ≡ length entries
+        → Threaded (links (entries ++ [ Occupied value ])) (len + 1) (next + 1)
+          × (shown (entries ++ [ Occupied value ]) (next + 1) ≡ inserted (shown entries next) value)
+    pushed value new =
+        let none_vacant : held.1 ≡ [] = unique (links entries) next held.1 [] held.2 (new ∙ sym size) in
+        let whole : links (entries ++ [ Occupied value ]) ≡ links entries ++ [ none ] =
+          map-append link entries [ Occupied value ] in
+        let slots_are : slots (entries ++ [ Occupied value ]) ≡ slots entries ++ [ some value ] =
+          map-append slot entries [ Occupied value ] in
+        let longer = length_one entries (Occupied value) in
+        let ends : Chain (links (entries ++ [ Occupied value ])) (next + 1) [] =
+          omega only (new, longer, length-map (entries ++ [ Occupied value ]) link) in
+        let all : len ≡ length entries = omega only (held.3, size, ap length none_vacant) in
+        ((omega only (held.0, ap occupied whole, occupied_one (links entries)), [], ends,
+            omega only (all, longer, length-map (entries ++ [ Occupied value ]) link)),
+          shown_is (entries ++ [ Occupied value ]) (next + 1) [] (omega only) ends
+          ∙ same_slab slots_are refl
+          ∙ ap (λ it. inserted it value) (sym (shown_keys ∙ same_slab refl none_vacant)))
+
+    pub reused : (value : T) (after : ℕ)
+        → get_elem? entries next ≡ some (Vacant after)
+        → Threaded (links (set entries next (Occupied value))) (len + 1) after
+          × (shown (set entries next (Occupied value)) after ≡ inserted (shown entries next) value)
+    reused value after e = from_keys held.1 held.2 held.3 shown_keys
+      where
+        from_keys : (keys : List ℕ)
+            → Chain (links entries) next keys
+            → length keys + len ≡ length (links entries)
+            → shown entries next ≡ made (slots entries) keys
+            → Threaded (links (set entries next (Occupied value))) (len + 1) after
+              × (shown (set entries next (Occupied value)) after ≡ inserted (shown entries next) value)
+        from_keys [] h _ _ = absurd (omega only (h, size, at_bound entries next e))
+        from_keys (key ∷ rest) h sum is =
+            let leads : get_elem? (links entries) next ≡ some (some after) = at_map link entries next e in
+            let both : some (some h.1) ≡ some (some after) =
+              sym h.2 ∙ ap (λ it. get_elem? (links entries) it) (sym h.0) ∙ leads in
+            let same : h.1 ≡ after = some-injective _ _ (some-injective _ _ both) in
+            let tail : Chain (links entries) after rest = subst (λ it. Chain (links entries) it rest) same h.3 in
+            let written : links (set entries next (Occupied value)) ≡ set (links entries) next none =
+              map-set link entries next (Occupied value) in
+            let slots_are : slots (set entries next (Occupied value)) ≡ set (slots entries) next (some value) =
+              map-set slot entries next (Occupied value) in
+            let avoids = not_again (links entries) next rest after leads tail in
+            let chain : Chain (links (set entries next (Occupied value))) after rest =
+              subst (λ it. Chain it after rest) (sym written) (chain_set (links entries) next after none rest avoids tail) in
+            let long : length (links (set entries next (Occupied value))) ≡ length (links entries) =
+              ap length written ∙ length-set (links entries) next none in
+            let more : suc (length rest) + len ≡ length (links entries) = sum in
+            ((omega only (held.0, ap occupied written, occupied_put (links entries) next leads), rest, chain,
+                omega only (more, long)),
+              shown_is (set entries next (Occupied value)) after rest
+                (omega only (more, size, length-set entries next (Occupied value))) chain
+              ∙ same_slab (slots_are ∙ ap (λ it. set (slots entries) it (some value)) h.0) refl
+              ∙ ap (λ it. inserted it value) (sym is))
+
+    pub taken : (key : ℕ) (value : T)
+        → get_elem? entries key ≡ some (Occupied value)
+        → 0 < len
+          × Threaded (links (set entries key (Vacant next))) (len - 1) key
+          × (shown (set entries key (Vacant next)) key ≡ removed (shown entries next) key)
+    taken key value e =
+        let full : get_elem? (links entries) key ≡ some none = at_map link entries key e in
+        let written : links (set entries key (Vacant next)) ≡ set (links entries) key (some next) =
+          map-set link entries key (Vacant next) in
+        let slots_are : slots (set entries key (Vacant next)) ≡ set (slots entries) key none =
+          map-set slot entries key (Vacant next) in
+        let fewer = occupied_taken (links entries) key next full in
+        let avoids = full_avoids (links entries) key next held.1 full held.2 in
+        let before = chain_set (links entries) key next (some next) held.1 avoids held.2 in
+        let here : get_elem? (set (links entries) key (some next)) key ≡ some (some next) =
+          at_set_same (links entries) key (some next) (at_bound (links entries) key full) in
+        let chain : Chain (links (set entries key (Vacant next))) key (key ∷ held.1) =
+          subst (λ it. Chain it key (key ∷ held.1)) (sym written) (refl, next, here, before) in
+        let long : length (links (set entries key (Vacant next))) ≡ length (links entries) =
+          ap length written ∙ length-set (links entries) key (some next) in
+        let some_len : 0 < len = omega only (held.0, fewer) in
+        let sum : length (key ∷ held.1) + (len - 1) ≡ length (links entries) = grind only (lengths, held.3, some_len) in
+        (some_len, (omega only (held.0, ap occupied written, fewer), key ∷ held.1, chain, sum ∙ sym long),
+          shown_is (set entries key (Vacant next)) key (key ∷ held.1)
+            (omega only (sum, size, length-set entries key (Vacant next), some_len)) chain
+          ∙ same_slab slots_are refl
+          ∙ ap (λ it. removed it key) (sym shown_keys))
+
+    pub rewritten : (key : ℕ) (value new : T)
+        → get_elem? entries key ≡ some (Occupied value)
+        → Threaded (links (set entries key (Occupied new))) len next
+          × (shown (set entries key (Occupied new)) next ≡ changed (shown entries next) key new)
+    rewritten key value new e =
+        let full : get_elem? (links entries) key ≡ some none = at_map link entries key e in
+        let written : links (set entries key (Occupied new)) ≡ links entries =
+          map-set link entries key (Occupied new) ∙ set_same (links entries) key none full in
+        let kept : Threaded (links (set entries key (Occupied new))) len next =
+          subst (λ it. Threaded it len next) (sym written) held in
+        (kept, same_slab (map-set slot entries key (Occupied new))
+          (walks (length-set entries key (Occupied new)) written))
+      where
+        walks : {one other : ℕ} {these those : List (Option ℕ)}
+            → one ≡ other
+            → these ≡ those
+            → walk one these next ≡ walk other those next
+        walks e f = cc only (e, f)
+
+  -- A key with a value has an entry with one.
+  pub holds_one : (entries : List (threads-Entry T)) (next key : ℕ)
+      → has (shown entries next) key ≡ true
+      → (value : T) × (get_elem? entries key ≡ some (Occupied value))
+  holds_one entries next key holds =
+      let cases : (key < length entries) ⊎ (length entries ≤ key) = omega in
+      elim cases [
+        | inl inside ↦ let found = has_some entries key inside in split found.0 found.1
+        | inr past ↦ absurd (false≢true (sym (ap is_some (get_past entries next key past)) ∙ holds))
+      ]
+    where
+      split : (entry : threads-Entry T)
+          → get_elem? entries key ≡ some entry
+          → (value : T) × (get_elem? entries key ≡ some (Occupied value))
+      split (Occupied value) e = (value, e)
+      split (Vacant _) e = absurd (false≢true (sym (ap is_some (get_is entries next key e)) ∙ holds))
+
+  -- `insert` takes the first vacant entry, or else adds one.
+  pub added : (entries these : List (threads-Entry T)) (len next then : ℕ) (value : T)
+      → Threaded (links entries) len next
+      → ((next ≡ length entries) × (these ≡ entries ++ [ Occupied value ]) × (then ≡ next + 1))
+        ⊎ ((after : ℕ) × (get_elem? entries next ≡ some (Vacant after))
+          × (these ≡ set entries next (Occupied value)) × (then ≡ after))
+      → Threaded (links these) (len + 1) then × (shown these then ≡ inserted (shown entries next) value)
+  added entries these len next then value held (inl way) =
+      let Holds = λ (it : List (threads-Entry T)) (from : ℕ).
+        Threaded (links it) (len + 1) from × (shown it from ≡ inserted (shown entries next) value) in
+      subst (λ it. Holds it then) (sym way.1)
+        (subst (λ from. Holds (entries ++ [ Occupied value ]) from) (sym way.2)
+          (pushed entries len next held value way.0))
+  added entries these len next then value held (inr way) =
+      let Holds = λ (it : List (threads-Entry T)) (from : ℕ).
+        Threaded (links it) (len + 1) from × (shown it from ≡ inserted (shown entries next) value) in
+      subst (λ it. Holds it then) (sym way.2)
+        (subst (λ from. Holds (set entries next (Occupied value)) from) (sym way.3)
+          (reused entries len next held value way.0 way.1))
+
+-- ---- Taking vacant entries off the end, and threading the others again
+
+mod _ {T : Type 0} where
+  -- Each key is vacant or has a value.
+  pub all_counted : (from : ℕ) (entries : List (threads-Entry T))
+      → length (vacant_from from (slots entries)) + occupied (links entries) ≡ length entries
+  all_counted _ [] = refl
+  all_counted from (Occupied _ ∷ rest) = omega (all_counted (suc from) rest)
+  all_counted from (Vacant _ ∷ rest) = grind only (all_counted (suc from) rest, lengths)
+
+  pub one_less : (entries : List (threads-Entry T)) (after : ℕ)
+      → (trimmed (slots (entries ++ [ Vacant after ])) ≡ trimmed (slots entries))
+        × (occupied (links (entries ++ [ Vacant after ])) ≡ occupied (links entries))
+  one_less entries after =
+      (ap trimmed (map-append slot entries [ Vacant after ]) ∙ trimmed_none (slots entries),
+        ap occupied (map-append link entries [ Vacant after ]) ∙ occupied_vacant (links entries) after)
+
+  pub stops_at : (entries : List (threads-Entry T)) (value : T)
+      → trimmed (slots (entries ++ [ Occupied value ])) ≡ slots (entries ++ [ Occupied value ])
+  stops_at entries value =
+      ap trimmed (map-append slot entries [ Occupied value ])
+      ∙ trimmed_some (slots entries) value
+      ∙ sym (map-append slot entries [ Occupied value ])
+
+  -- What holds at the top of the loop in `rebuild`.
+  abbrev pub Rebuilt : (before now : List (threads-Entry T)) (next index left : ℕ) → Type 0
+  Rebuilt before now next index left =
+      (index ≤ length now)
+      × (slots now ≡ slots before)
+      × (left ≡ length (vacant_from 0 (take index (slots before))))
+      × Chain (links now) next (vacant_from index (drop index (slots before)))
+
+  pub rebuilt_first : (before : List (threads-Entry T)) (next index left : ℕ)
+      → next ≡ length before
+      → index ≡ length before
+      → left + occupied (links before) ≡ length before
+      → Rebuilt before before next index left
+  rebuilt_first before next index left e f g =
+      let size = length-map before slot in
+      let every : take index (slots before) ≡ slots before =
+        take_of_length-le (slots before) (omega only (f, size)) in
+      let nothing : drop index (slots before) ≡ [] = drop_of_length-le (slots before) (omega only (f, size)) in
+      (omega only f, refl,
+        omega only (g, all_counted 0 before, ap (λ it. length (vacant_from 0 it)) every),
+        subst (λ it. Chain (links before) next (vacant_from index it)) (sym nothing)
+          (e ∙ sym (length-map before link)))
+
+  pub rebuilt_last : (before now : List (threads-Entry T)) (next index : ℕ)
+      → Rebuilt before now next index 0
+      → Chain (links now) next (vacant_from 0 (slots before))
+  rebuilt_last before now next index h =
+      let inside : index ≤ length (slots before) =
+        omega only (h.0, ap length h.1, length-map now slot) in
+      let none_below : vacant_from 0 (take index (slots before)) ≡ [] = is_nil _ (sym h.2) in
+      let all : vacant_from 0 (slots before) ≡ vacant_from index (drop index (slots before)) =
+        vacant_split 0 index (slots before) inside
+        ∙ ap (λ it. it ++ vacant_from (0 + index) (drop index (slots before))) none_below
+        ∙ ap (λ it. vacant_from it (drop index (slots before))) omega in
+      subst (Chain (links now) next) (sym all) h.3
+
+  pub some_below : (before now : List (threads-Entry T)) (next index left : ℕ)
+      → Rebuilt before now next index left
+      → 0 < left
+      → 0 < index
+  some_below before now next zero left h some_left = absurd (omega only (some_left, h.2))
+  some_below _ _ _ (suc _) _ _ _ = omega
+
+  -- One entry down, which is vacant or has a value.
+  pub rebuilt_vacant : (before now : List (threads-Entry T)) (next index left after : ℕ)
+      → Rebuilt before now next (suc index) left
+      → get_elem? now index ≡ some (Vacant after)
+      → Rebuilt before (set now index (Vacant next)) index index (left - 1)
+  rebuilt_vacant before now next index left after h e =
+      let empty : get_elem? (slots before) index ≡ some none =
+        ap (λ it. get_elem? it index) (sym h.1) ∙ at_slot now index e in
+      let below : drop index (slots before) ≡ none ∷ drop (suc index) (slots before) =
+        drop_at (slots before) index empty in
+      let written : links (set now index (Vacant next)) ≡ set (links now) index (some next) =
+        map-set link now index (Vacant next) in
+      let inside : index < length (links now) = at_bound (links now) index (at_map link now index e) in
+      let chain : Chain (set (links now) index (some next)) index
+          (index ∷ vacant_from (suc index) (drop (suc index) (slots before))) =
+        (refl, next, at_set_same (links now) index (some next) inside,
+          chain_set (links now) index next (some next) _
+            (avoids_from index (suc index) (drop (suc index) (slots before)) omega) h.3) in
+      (omega only (h.0, length-set now index (Vacant next)),
+        map-set slot now index (Vacant next) ∙ set_same (slots now) index none (at_slot now index e) ∙ h.1,
+        omega only (h.2, vacant_more 0 index (slots before) empty),
+        subst (λ it. Chain it index (vacant_from index (drop index (slots before)))) (sym written)
+          (subst (λ it. Chain (set (links now) index (some next)) index (vacant_from index it)) (sym below) chain))
+
+  pub rebuilt_full : (before now : List (threads-Entry T)) (next index left : ℕ) (value : T)
+      → Rebuilt before now next (suc index) left
+      → get_elem? now index ≡ some (Occupied value)
+      → Rebuilt before now next index left
+  rebuilt_full before now next index left value h e =
+      let full : get_elem? (slots before) index ≡ some (some value) =
+        ap (λ it. get_elem? it index) (sym h.1) ∙ at_slot now index e in
+      let below : drop index (slots before) ≡ some value ∷ drop (suc index) (slots before) =
+        drop_at (slots before) index full in
+      (omega only h.0, h.1, h.2 ∙ vacant_same 0 index (slots before) full,
+        subst (λ it. Chain (links now) next (vacant_from index it)) (sym below) h.3)
+
+  popped : (entries rest : List (threads-Entry T)) {last : threads-Entry T}
+      → get_elem? entries (length entries - 1) ≡ some last
+      → rest ≡ take (length entries - 1) entries
+      → entries ≡ rest ++ [ last ]
+  popped entries rest {last} e is =
+      with_last entries (length entries - 1) (omega only (at_bound entries _ e)) e
+      ∙ ap (λ it. it ++ [ last ]) (sym is)
+
+  -- What holds at the top of the loop in `trim`.
+  abbrev pub Trimming : (before now : List (threads-Entry T)) → Type 0
+  Trimming before now =
+      (trimmed (slots now) ≡ trimmed (slots before))
+      × (occupied (links now) ≡ occupied (links before))
+      × length now ≤ length before
+      × (length now ≡ length before → now ≡ before)
+
+  pub trims_vacant : (before now rest : List (threads-Entry T)) (after : ℕ)
+      → Trimming before now
+      → get_elem? now (length now - 1) ≡ some (Vacant after)
+      → rest ≡ take (length now - 1) now
+      → Trimming before rest
+  trims_vacant before now rest after h e is =
+      let whole = popped now rest e is in
+      let less = one_less rest after in
+      let shorter : suc (length rest) ≡ length now = sym (length_one rest (Vacant after)) ∙ sym (ap length whole) in
+      (sym less.0 ∙ sym (ap (λ it. trimmed (slots it)) whole) ∙ h.0,
+        sym less.1 ∙ sym (ap (λ it. occupied (links it)) whole) ∙ h.1,
+        omega only (h.2, shorter),
+        λ same. absurd (omega only (same, h.2, shorter)))
+
+  pub trims_stop : (before now rest : List (threads-Entry T)) (value : T)
+      → Trimming before now
+      → get_elem? now (length now - 1) ≡ some (Occupied value)
+      → rest ≡ take (length now - 1) now
+      → Trims before (rest ++ [ Occupied value ])
+  trims_stop before now rest value h e is =
+      subst (Trims before) (popped now rest e is)
+        (sym (stops now (popped now rest e is)) ∙ h.0, h.1, h.3)
+    where
+      stops : (these : List (threads-Entry T))
+          → these ≡ rest ++ [ Occupied value ]
+          → trimmed (slots these) ≡ slots these
+      stops these whole =
+          subst (λ it. trimmed (slots it) ≡ slots it) (sym whole) (stops_at rest value)
+
+  -- The slab that is left is the trimmed one.
+  pub shrinks : (entries middle these : List (threads-Entry T)) (len next then : ℕ)
+      → Threaded (links entries) len next
+      → Trims entries middle
+      → ((length middle ≢ length entries) × (slots these ≡ slots middle)
+          × Chain (links these) then (vacant_from 0 (slots middle)))
+        ⊎ ((length middle ≡ length entries) × (these ≡ middle) × (then ≡ next))
+      → Threaded (links these) len then × (shown these then ≡ shrunk (shown entries next))
+  shrinks entries middle these len next then held trims (inr way) =
+      let same : these ≡ entries = way.1 ∙ trims.2 way.0 in
+      let Holds = λ (it : List (threads-Entry T)) (from : ℕ).
+        Threaded (links it) len from × (shown it from ≡ shrunk (shown entries next)) in
+      let left : eqb (length (trimmed (slots entries))) (length (slots entries)) ≡ true =
+        grind only (way.0, ap length trims.0, length-map middle slot, length-map entries slot) in
+      let chosen = ap (λ it. cond it (shown entries next) (made (trimmed (slots entries)) (vacant_from 0 (trimmed (slots entries))))) in
+      subst (λ it. Holds it then) (sym same)
+        (subst (Holds entries) (sym way.2) (held, sym (chosen left)))
+  shrinks entries middle these len next then held trims (inl way) =
+      let left : eqb (length (trimmed (slots entries))) (length (slots entries)) ≡ false =
+        grind only (way.0, ap length trims.0, length-map middle slot, length-map entries slot) in
+      let long : length these ≡ length middle =
+        sym (length-map these slot) ∙ ap length way.1 ∙ length-map middle slot in
+      let counts = all_counted 0 middle in
+      ((len_is these way.1, vacant_from 0 (slots middle), way.2,
+          omega only (counts, long, length-map these link, held.0, trims.1)),
+        shown_is these then (vacant_from 0 (slots middle)) (omega only (counts, long)) way.2
+        ∙ same_slab (way.1 ∙ trims.0) (ap (vacant_from 0) trims.0)
+        ∙ sym (ap (λ it. cond it (shown entries next) (made (trimmed (slots entries)) (vacant_from 0 (trimmed (slots entries))))) left))
+    where
+      len_is : (these : List (threads-Entry T)) → slots these ≡ slots middle → len ≡ occupied (links these)
+      len_is these same =
+          omega only (held.0, trims.1, all_counted 0 these, all_counted 0 middle,
+            ap (λ it. length (vacant_from 0 it)) same,
+            sym (length-map these slot) ∙ ap length same ∙ length-map middle slot)
+
+-- ---- What a slice's `get_mut` lends
+
+mod _ {A : Type 0} (list : List A) (whole : MutValue (List A)) (key : ℕ) (found : Option (MutValue A))
+    (starts : whole.old ≡ list)
+    (gets : GetsOr (key < length whole.old) (LendsAt whole key) (IsKept whole) found) where
+  pub lent_at : (one : MutValue A)
+      → found ≡ some one
+      → (get_elem? list key ≡ some one.old) × (whole.new ≡ set list key one.new)
+  lent_at one e =
+      let it = subst (GetsOr (key < length whole.old) (LendsAt whole key) (IsKept whole)) e gets in
+      (ap (λ it. get_elem? it key) (sym starts) ∙ it.1.0, it.1.1 ∙ ap (λ it. set it key one.new) starts)
+
+  pub lent_none : found ≡ none → (length list ≤ key) × (whole.new ≡ list)
+  lent_none e =
+      let it = subst (GetsOr (key < length whole.old) (LendsAt whole key) (IsKept whole)) e gets in
+      let past : ¬ (key < length list) = λ inside. it.0 (subst (λ it. key < length it) (sym starts) inside) in
+      (omega only past, it.1 ∙ starts)
+
+  -- If nothing was written, the list is as it was.
+  pub lent_kept : (found ≡ none) ⊎ ((one : MutValue A) × (found ≡ some one) × (one.new ≡ one.old)) → whole.new ≡ list
+  lent_kept (inl e) = (lent_none e).1
+  lent_kept (inr way) =
+      let it = lent_at way.0 way.1 in
+      it.1 ∙ ap (λ it. set list key it) way.2 ∙ set_same list key way.0.old it.0

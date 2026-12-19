@@ -1,0 +1,271 @@
+-- Looking a key up, and adding and removing one value.
+from RattleGenerated.Prelude use ThisTarget
+mod Basics {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleOwnership.References use MutValue, RefValue
+use Rattle.slab.crate.needs {𝓁} as needs
+from Rattle.slab.crate.proofs.Threads use
+    added, counted, fits, get_is, get_past, holds_one, is_vacant, key_is, lent_at, lent_kept, lent_none, made, pushed, reused, rewritten, shown, taken
+from Rattle.slab.specs use Slab, changed, count, get, has, inserted, is_some, link, links, removed, slot, slots, vacant_key, Threaded
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from native.Bool use eqb
+from native.List use get_elem?, length, length-map, lengths, set
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub impl-Slab-T-len-returns : needs.impl-Slab-T-len-returns-goal
+impl-Slab-T-len-returns _ known =
+    counted _ _ _ known.invariant_of-self.threaded ∙ ap count (sym known.fields_of-self.is)
+
+pub impl-Slab-T-is_empty-returns : needs.impl-Slab-T-is_empty-returns-goal
+impl-Slab-T-is_empty-returns _ known =
+    ap (λ it. eqb it 0) (counted _ _ _ known.invariant_of-self.threaded ∙ ap count (sym known.fields_of-self.is))
+
+pub impl-Slab-T-vacant_key-returns : needs.impl-Slab-T-vacant_key-returns-goal
+impl-Slab-T-vacant_key-returns _ known =
+    key_is _ _ _ known.invariant_of-self.threaded ∙ ap vacant_key (sym known.fields_of-self.is)
+
+pub impl-Slab-T-contains-returns : needs.impl-Slab-T-contains-returns-goal
+impl-Slab-T-contains-returns _ known =
+    elim known.after-match-get.branch [
+      | inl way ↦
+          let found : get_elem? known.fields_of-self.entries known.args.key ≡ some (Occupied way.in-Occupied.field-0) =
+            grind_qf only (known.get.ensures.value, known.deref.ensures.value, way.in-Some.is, way.in-Occupied.is) in
+          way.value-is
+          ∙ sym (ap (λ it. has it known.args.key) known.fields_of-self.is
+            ∙ ap is_some (get_is known.fields_of-self.entries known.fields_of-self.next known.args.key found))
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl none_left ↦
+                let past : length known.fields_of-self.entries ≤ known.args.key =
+                  grind only (known.get.ensures.value, known.deref.ensures.value, none_left.in-None.is) in
+                way.value-is
+                ∙ sym (ap (λ it. has it known.args.key) known.fields_of-self.is
+                  ∙ ap is_some (get_past known.fields_of-self.entries known.fields_of-self.next known.args.key past))
+            | inr empty ↦
+                let found : get_elem? known.fields_of-self.entries known.args.key ≡ some (Vacant empty.in-Vacant.field-0) =
+                  grind_qf only (known.get.ensures.value, known.deref.ensures.value, empty.in-Some.is, empty.in-Vacant.is) in
+                way.value-is
+                ∙ sym (ap (λ it. has it known.args.key) known.fields_of-self.is
+                  ∙ ap is_some (get_is known.fields_of-self.entries known.fields_of-self.next known.args.key found))
+          ]
+    ]
+
+abbrev Found : {T : Type 0} (now : Slab T) (key : ℕ) → Option (RefValue T) → Type 0
+Found now key (some value) = get now key ≡ some value.now
+Found now key none = get now key ≡ none
+
+pub impl-Slab-T-get-returns : needs.impl-Slab-T-get-returns-goal
+impl-Slab-T-get-returns _ known =
+    elim known.after-match-get.branch [
+      | inl way ↦
+          let found : get_elem? known.fields_of-self.entries known.args.key ≡ some (Occupied way.in-Occupied.field-0) =
+            grind_qf only (known.get.ensures.value, known.deref.ensures.value, way.in-Some.is, way.in-Occupied.is) in
+          subst (Found known.args.self.now known.args.key) (sym way.value-is)
+            (ap (λ it. get it known.args.key) known.fields_of-self.is
+              ∙ get_is known.fields_of-self.entries known.fields_of-self.next known.args.key found)
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl none_left ↦
+                let past : length known.fields_of-self.entries ≤ known.args.key =
+                  grind only (known.get.ensures.value, known.deref.ensures.value, none_left.in-None.is) in
+                subst (Found known.args.self.now known.args.key) (sym way.value-is)
+                  (ap (λ it. get it known.args.key) known.fields_of-self.is
+                    ∙ get_past known.fields_of-self.entries known.fields_of-self.next known.args.key past)
+            | inr empty ↦
+                let found : get_elem? known.fields_of-self.entries known.args.key ≡ some (Vacant empty.in-Vacant.field-0) =
+                  grind_qf only (known.get.ensures.value, known.deref.ensures.value, empty.in-Some.is, empty.in-Vacant.is) in
+                subst (Found known.args.self.now known.args.key) (sym way.value-is)
+                  (ap (λ it. get it known.args.key) known.fields_of-self.is
+                    ∙ get_is known.fields_of-self.entries known.fields_of-self.next known.args.key found)
+          ]
+    ]
+
+pub impl-Slab-T-insert-in_bounds-value : needs.impl-Slab-T-insert-in_bounds-value-goal
+impl-Slab-T-insert-in_bounds-value _ known =
+    let found = is_vacant _ _ _ known.invariant_of-self.threaded
+        (λ same. known.if-key-len.is (same ∙ sym known.len.ensures.value)) in
+    subst (λ it. known.fields_of-self.next < length it) (sym known.deref_mut.ensures.before)
+      (at_bound known.fields_of-self.entries known.fields_of-self.next found.1)
+
+pub impl-Slab-T-insert-unreachable!abort-allowed : needs.impl-Slab-T-insert-unreachable!abort-allowed-goal
+impl-Slab-T-insert-unreachable!abort-allowed _ known _ =
+    let found = is_vacant _ _ _ known.invariant_of-self.threaded
+        (λ same. known.if-key-len.is (same ∙ sym known.len.ensures.value)) in
+    absurd (grind_qf only (found.1, known.deref_mut.ensures.before, known.element-value.is,
+      known.replace.ensures.value, known.in-Occupied.is))
+
+-- Which entry `insert` took, from the two ways that it has.
+pub impl-Slab-T-insert-invariant_of-self : needs.impl-Slab-T-insert-invariant_of-self-goal
+impl-Slab-T-insert-invariant_of-self _ known = record {
+  threaded = (added known.fields_of-self.entries known.if-key-len.self-entries known.fields_of-self.len
+    known.fields_of-self.next known.if-key-len.self-next known.args.value known.invariant_of-self.threaded
+    (elim known.if-key-len.branch [
+      | inl new ↦ inl (new.if-key-len.is ∙ known.len.ensures.value,
+          new.self-entries-is ∙ new.push.ensures.value, new.self-next-is)
+      | inr old ↦ inr (old.in-Vacant.field-0,
+          grind_qf only (old.deref_mut.ensures.before, old.element-value.is, old.replace.ensures.value, old.in-Vacant.is),
+          old.self-entries-is ∙ grind_qf only (old.deref_mut.ensures.before, old.deref_mut.ensures.after,
+            old.end-value, old.replace.ensures.unnamed-2),
+          old.self-next-is)
+    ])).0;
+}
+
+pub impl-Slab-T-insert-returns-clause-after : needs.impl-Slab-T-insert-returns-clause-after-goal
+impl-Slab-T-insert-returns-clause-after _ known =
+    known.end-self ∙ (added known.fields_of-self.entries known.if-key-len.self-entries known.fields_of-self.len
+      known.fields_of-self.next known.if-key-len.self-next known.args.value known.invariant_of-self.threaded
+      (elim known.if-key-len.branch [
+        | inl new ↦ inl (new.if-key-len.is ∙ known.len.ensures.value,
+            new.self-entries-is ∙ new.push.ensures.value, new.self-next-is)
+        | inr old ↦ inr (old.in-Vacant.field-0,
+            grind_qf only (old.deref_mut.ensures.before, old.element-value.is, old.replace.ensures.value, old.in-Vacant.is),
+            old.self-entries-is ∙ grind_qf only (old.deref_mut.ensures.before, old.deref_mut.ensures.after,
+              old.end-value, old.replace.ensures.unnamed-2),
+            old.self-next-is)
+      ])).1 ∙ ap (λ it. inserted it known.args.value) (sym known.fields_of-self.is)
+
+pub impl-Slab-T-try_remove-in_bounds-value : needs.impl-Slab-T-try_remove-in_bounds-value-goal
+impl-Slab-T-try_remove-in_bounds-value _ known =
+    let found = holds_one known.fields_of-self.entries known.fields_of-self.next known.args.key
+        (sym (ap (λ it. has it known.args.key) known.fields_of-self.is)
+          ∙ sym known.contains.ensures.value ∙ known.if-not-contains.is) in
+    subst (λ it. known.args.key < length it) (sym known.deref_mut.ensures.before)
+      (at_bound known.fields_of-self.entries known.args.key found.1)
+
+pub impl-Slab-T-try_remove-overflow_sub-len : needs.impl-Slab-T-try_remove-overflow_sub-len-goal
+impl-Slab-T-try_remove-overflow_sub-len _ known =
+    let found = holds_one known.fields_of-self.entries known.fields_of-self.next known.args.key
+        (sym (ap (λ it. has it known.args.key) known.fields_of-self.is)
+          ∙ sym known.contains.ensures.value ∙ known.if-not-contains.is) in
+    (taken known.fields_of-self.entries known.fields_of-self.len known.fields_of-self.next
+      known.invariant_of-self.threaded known.args.key found.0 found.1).0
+
+pub impl-Slab-T-try_remove-unreachable!abort-allowed : needs.impl-Slab-T-try_remove-unreachable!abort-allowed-goal
+impl-Slab-T-try_remove-unreachable!abort-allowed _ known _ =
+    let found = holds_one known.fields_of-self.entries known.fields_of-self.next known.args.key
+        (sym (ap (λ it. has it known.args.key) known.fields_of-self.is)
+          ∙ sym known.contains.ensures.value ∙ known.if-not-contains.is) in
+    absurd (grind_qf only (found.1, known.deref_mut.ensures.before, known.element-value.is,
+      known.replace.ensures.value, known.in-Vacant.is))
+
+pub impl-Slab-T-try_remove-invariant_of-self : needs.impl-Slab-T-try_remove-invariant_of-self-goal
+impl-Slab-T-try_remove-invariant_of-self _ known =
+    let found = holds_one known.fields_of-self.entries known.fields_of-self.next known.args.key
+        (sym (ap (λ it. has it known.args.key) known.fields_of-self.is)
+          ∙ sym known.contains.ensures.value ∙ known.if-not-contains.is) in
+    let these : set known.fields_of-self.entries known.args.key (Vacant known.fields_of-self.next) ≡ known.borrow-deref_mut.new =
+      grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+        known.replace.ensures.unnamed-2) in
+    record {
+      threaded = subst (λ it. Threaded (links it) (known.fields_of-self.len - 1) known.args.key) these
+          (taken known.fields_of-self.entries known.fields_of-self.len known.fields_of-self.next
+            known.invariant_of-self.threaded known.args.key found.0 found.1).1;
+    }
+
+pub impl-Slab-T-try_remove-returns : needs.impl-Slab-T-try_remove-returns-goal
+impl-Slab-T-try_remove-returns _ known =
+    let here : get_elem? known.fields_of-self.entries known.args.key ≡ some (Occupied known.in-Occupied.field-0) =
+      grind_qf only (known.deref_mut.ensures.before, known.element-value.is, known.replace.ensures.value,
+        known.in-Occupied.is) in
+    sym (ap (λ it. get it known.args.key) known.fields_of-self.is
+      ∙ get_is known.fields_of-self.entries known.fields_of-self.next known.args.key here)
+
+pub impl-Slab-T-try_remove-returns-clause-after : needs.impl-Slab-T-try_remove-returns-clause-after-goal
+impl-Slab-T-try_remove-returns-clause-after _ known =
+    let here : get_elem? known.fields_of-self.entries known.args.key ≡ some (Occupied known.in-Occupied.field-0) =
+      grind_qf only (known.deref_mut.ensures.before, known.element-value.is, known.replace.ensures.value,
+        known.in-Occupied.is) in
+    let these : known.borrow-deref_mut.new ≡ set known.fields_of-self.entries known.args.key (Vacant known.fields_of-self.next) =
+      grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+        known.replace.ensures.unnamed-2) in
+    let holds : has known.args.self.old known.args.key ≡ true =
+      sym known.contains.ensures.value ∙ known.if-not-contains.is in
+    known.end-self
+    ∙ ap (λ it. shown it known.args.key) these
+    ∙ (taken known.fields_of-self.entries known.fields_of-self.len known.fields_of-self.next
+      known.invariant_of-self.threaded known.args.key known.in-Occupied.field-0 here).2
+    ∙ ap (λ it. removed it known.args.key) (sym known.fields_of-self.is)
+    ∙ sym (ap (λ it. cond it (removed known.args.self.old known.args.key) known.args.self.old) holds)
+
+-- `get_mut` lends the value itself, or else nothing changes.
+abbrev Lent : {T : Type 0} (old new : Slab T) (key : ℕ) → Option (MutValue T) → Type 0
+Lent old new key (some value) = (get old key ≡ some value.old) × (new ≡ changed old key value.new)
+Lent old new key none = (get old key ≡ none) × (new ≡ old)
+
+-- What the entries are afterwards, from the two ways that it has.
+pub impl-Slab-T-get_mut-invariant_of-self : needs.impl-Slab-T-get_mut-invariant_of-self-goal
+impl-Slab-T-get_mut-invariant_of-self _ known =
+    let held = known.invariant_of-self.threaded in
+    let entries = known.fields_of-self.entries in
+    let gets = known.get_mut.ensures.value in
+    let back = known.deref_mut.ensures.after in
+    let starts = known.deref_mut.ensures.before in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+          let one = lent_at entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+              way.in-Some.field-0 way.in-Some.is in
+          let these = sym back ∙ one.1 ∙ ap (set entries known.args.key) way.end-value-field-0 in
+          record {
+            threaded = subst (λ it. Threaded (links it) known.fields_of-self.len known.fields_of-self.next) (sym these)
+                (rewritten entries known.fields_of-self.len known.fields_of-self.next held known.args.key
+                  way.in-Occupied.field-0 way.borrow-value.new (one.0 ∙ ap some way.in-Occupied.is)).0;
+          }
+      | inr way ↦
+          let these = sym back ∙ lent_kept entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+              (elim way.end-value [
+                | inl it ↦ inl it.1
+                | inr rest ↦ elim rest [ inl it ↦ inr (it.0.0, it.1, it.2.0.lower) | inr never ↦ absurd never.lower ]
+              ]) in
+          record {
+            threaded = subst (λ it. Threaded (links it) known.fields_of-self.len known.fields_of-self.next) (sym these) held;
+          }
+    ]
+
+pub impl-Slab-T-get_mut-returns : needs.impl-Slab-T-get_mut-returns-goal
+impl-Slab-T-get_mut-returns _ known =
+    let held = known.invariant_of-self.threaded in
+    let entries = known.fields_of-self.entries in
+    let gets = known.get_mut.ensures.value in
+    let back = known.deref_mut.ensures.after in
+    let starts = known.deref_mut.ensures.before in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+          let one = lent_at entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+              way.in-Some.field-0 way.in-Some.is in
+          let these = sym back ∙ one.1 ∙ ap (set entries known.args.key) way.end-value-field-0 in
+          let here = one.0 ∙ ap some way.in-Occupied.is in
+          subst (Lent known.args.self.old known.args.self.new known.args.key) (sym way.value-2-is)
+            (ap (λ it. get it known.args.key) known.fields_of-self.is
+              ∙ get_is entries known.fields_of-self.next known.args.key here,
+              known.end-self
+              ∙ ap (λ it. shown it known.fields_of-self.next) these
+              ∙ (rewritten entries known.fields_of-self.len known.fields_of-self.next held known.args.key
+                way.in-Occupied.field-0 way.borrow-value.new here).1
+              ∙ ap (λ it. changed it known.args.key way.borrow-value.new) (sym known.fields_of-self.is))
+      | inr way ↦
+          let these = sym back ∙ lent_kept entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+              (elim way.end-value [
+                | inl it ↦ inl it.1
+                | inr rest ↦ elim rest [ inl it ↦ inr (it.0.0, it.1, it.2.0.lower) | inr never ↦ absurd never.lower ]
+              ]) in
+          let nothing : get (shown entries known.fields_of-self.next) known.args.key ≡ none =
+            elim way.not-in-Some.branch [
+              | inl none_left ↦
+                  get_past entries known.fields_of-self.next known.args.key
+                    (lent_none entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+                      none_left.in-None.is).0
+              | inr empty ↦
+                  get_is entries known.fields_of-self.next known.args.key
+                    ((lent_at entries known.deref_mut.result known.args.key known.get_mut.result starts gets
+                      empty.in-Some.field-0 empty.in-Some.is).0 ∙ ap some empty.in-Vacant.is)
+            ] in
+          subst (Lent known.args.self.old known.args.self.new known.args.key) (sym way.value-2-is)
+            (ap (λ it. get it known.args.key) known.fields_of-self.is ∙ nothing,
+              known.end-self ∙ ap (λ it. shown it known.fields_of-self.next) these ∙ sym known.fields_of-self.is)
+    ]

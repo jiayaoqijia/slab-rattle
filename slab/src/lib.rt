@@ -1,0 +1,219 @@
+//! Values under keys that the collection picks, with the interface of the Rust crate `slab`.
+//!
+//! A contract sees what each key has, and the vacant keys in the order in which `insert` will use
+//! them. `specs/Lib.antt` says what each function does to that.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod threads;
+
+use std::marker::{Model, Unconditional};
+use std::mem;
+use threads::Entry;
+
+#[derive(Drop)]
+pub struct Slab<T> {
+    entries: Vec<Entry<T>>,
+    len: usize,
+    next: usize,
+
+    ghost threaded: { specs.Threaded (specs.links entries) len next },
+}
+
+impl<T> Model for Slab<T> {
+    ghost Value = { specs.Slab T };
+    ghost Slab = {
+        λ entries len next. record {
+            slots = specs.slots entries;
+            vacant = specs.walk (length entries) (specs.links entries) next;
+        }
+    };
+}
+
+impl<T> Slab<T> {
+    #[inline]
+    pub fn new() -> Slab<T>
+        ensures { result ≡ specs.empty }
+    {
+        Slab { entries: Vec::new(), len: 0, next: 0 }
+    }
+
+    pub fn with_capacity(capacity: usize) -> Slab<T>
+        ensures { result ≡ specs.empty }
+    {
+        Slab { entries: Vec::with_capacity(capacity), len: 0, next: 0 }
+    }
+
+    /// How many keys fit before it needs more memory.
+    #[inline]
+    pub fn capacity(&self) -> usize
+        ensures { length self.now.slots ≤ result }
+    {
+        self.entries.capacity()
+    }
+
+    pub fn reserve(&mut self, additional: usize)
+        ensures { self.new ≡ self.old }
+    {
+        if self.capacity() - self.len >= additional {
+            return;
+        }
+        self.entries.reserve(additional - (self.entries.len() - self.len));
+    }
+
+    pub fn reserve_exact(&mut self, additional: usize)
+        ensures { self.new ≡ self.old }
+    {
+        if self.capacity() - self.len >= additional {
+            return;
+        }
+        self.entries.reserve_exact(additional - (self.entries.len() - self.len));
+    }
+
+    /// How many values there are.
+    #[inline]
+    pub fn len(&self) -> usize
+        ensures { result ≡ specs.count self.now }
+    {
+        self.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (specs.count self.now) 0 }
+    {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn contains(&self, key: usize) -> bool
+        ensures { result ≡ specs.has self.now key }
+    {
+        match self.entries.get(key) {
+            Some(Entry::Occupied(_)) => true,
+            _ => false,
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, key: usize) -> Option<&T>
+        ensures {
+            elim result [
+              | Some value ↦ specs.get self.now key ≡ Some value.now
+              | None ↦ specs.get self.now key ≡ None
+            ]
+        }
+    {
+        match self.entries.get(key) {
+            Some(Entry::Occupied(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, key: usize) -> Option<&mut T>
+        ensures {
+            elim result [
+              | Some value ↦
+                  (specs.get self.old key ≡ Some value.old) × (self.new ≡ specs.changed self.old key value.new)
+              | None ↦ (specs.get self.old key ≡ None) × (self.new ≡ self.old)
+            ]
+        }
+    {
+        match self.entries.get_mut(key) {
+            Some(Entry::Occupied(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The key that the next `insert` gives.
+    #[inline]
+    pub fn vacant_key(&self) -> usize
+        ensures { result ≡ specs.vacant_key self.now }
+    {
+        self.next
+    }
+
+    /// Puts the value under a vacant key, and returns that key.
+    #[inline]
+    pub fn insert(&mut self, value: T) -> usize
+        ensures key { result ≡ specs.vacant_key self.old }
+        ensures after { self.new ≡ specs.inserted self.old value }
+    {
+        let key = self.next;
+        if key == self.entries.len() {
+            self.entries.push(Entry::Occupied(value));
+            self.next = key + 1;
+        } else {
+            match mem::replace(&mut self.entries[key], Entry::Occupied(value)) {
+                Entry::Vacant(next) => self.next = next,
+                Entry::Occupied(_other) => unreachable!(),
+            }
+        }
+        self.len += 1;
+        key
+    }
+
+    /// Takes the value out, if there is one. Its key is the next that `insert` gives.
+    #[inline]
+    pub fn try_remove(&mut self, key: usize) -> Option<T>
+        ensures value { result ≡ specs.get self.old key }
+        ensures after { self.new ≡ cond (specs.has self.old key) (specs.removed self.old key) self.old }
+    {
+        if !self.contains(key) {
+            return None;
+        }
+        match mem::replace(&mut self.entries[key], Entry::Vacant(self.next)) {
+            Entry::Occupied(value) => {
+                self.next = key;
+                self.len -= 1;
+                Some(value)
+            }
+            Entry::Vacant(_) => unreachable!(),
+        }
+    }
+
+    /// It panics if there is no value under this key.
+    #[inline]
+    #[track_caller]
+    pub fn remove(&mut self, key: usize) -> T
+        ensures value { specs.get self.old key ≡ Some result }
+        ensures after { self.new ≡ specs.removed self.old key }
+        panics_only_if { specs.get self.old key ≡ None }
+    {
+        match self.try_remove(key) {
+            Some(value) => value,
+            None => panic!("invalid key"),
+        }
+    }
+
+    pub fn clear(&mut self)
+    where
+        T: Drop,
+        ensures { self.new ≡ specs.empty }
+    {
+        self.entries.clear();
+        self.len = 0;
+        self.next = 0;
+    }
+
+    /// Gives back the memory after the last value. No key of a value changes.
+    pub fn shrink_to_fit(&mut self)
+        ensures { self.new ≡ specs.shrunk self.old }
+    {
+        let before = self.entries.len();
+        threads::trim(&mut self.entries);
+        if self.entries.len() != before {
+            self.next = threads::rebuild(self.entries.as_mut_slice(), self.len);
+        }
+        self.entries.shrink_to_fit();
+    }
+}
+
+impl<T> Default for Slab<T> {
+    #[inline]
+    fn default() -> Slab<T> {
+        Slab::new()
+    }
+}

@@ -1,0 +1,133 @@
+-- What a slab holds, and what each function does to it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.slab.types use threads-Entry, Occupied, Vacant
+from native.Bool use eqb
+from native.List use get_elem?, length, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each key has, from key 0 up, and the vacant keys, the next to be used first.
+pub record Slab (T : Type 0) : Type 0 where
+  pub slots : List (Option T)
+  pub vacant : List ℕ
+
+mod _ {T : Type 0} where
+  abbrev pub empty : Slab T
+  empty = record { slots = []; vacant = [] }
+
+  abbrev pub flat : Option (Option T) → Option T
+  flat (some it) = it
+  flat none = none
+
+  -- The value under a key, if there is one.
+  abbrev pub get : Slab T → (key : ℕ) → Option T
+  get slab key = flat (get_elem? slab.slots key)
+
+  abbrev pub is_some : Option T → Bool
+  is_some (some _) = true
+  is_some none = false
+
+  abbrev pub has : Slab T → (key : ℕ) → Bool
+  has slab key = is_some (get slab key)
+
+  -- Each key that has a value, with that value, from the lowest key to the highest.
+  abbrev pub pairs_from : (key : ℕ) → List (Option T) → List (ℕ × T)
+  pairs_from _ [] = []
+  pairs_from key (some value ∷ rest) = (key, value) ∷ pairs_from (suc key) rest
+  pairs_from key (none ∷ rest) = pairs_from (suc key) rest
+
+  abbrev pub pairs : Slab T → List (ℕ × T)
+  pairs slab = pairs_from 0 slab.slots
+
+  abbrev pub count : Slab T → ℕ
+  count slab = length (pairs slab)
+
+  -- The keys without one, from the lowest to the highest.
+  abbrev pub vacant_from : (key : ℕ) → List (Option T) → List ℕ
+  vacant_from _ [] = []
+  vacant_from key (some _ ∷ rest) = vacant_from (suc key) rest
+  vacant_from key (none ∷ rest) = key ∷ vacant_from (suc key) rest
+
+-- ---- What each function does
+
+  -- It is a new key, after all others, only if no key is vacant.
+  abbrev pub vacant_key : Slab T → ℕ
+  vacant_key slab = elim slab.vacant [ [] ↦ length slab.slots | key ∷ _ ↦ key ]
+
+  abbrev pub inserted : Slab T → T → Slab T
+  inserted slab value =
+      elim slab.vacant [
+        | [] ↦ record { slots = slab.slots ++ [ some value ]; vacant = [] }
+        | key ∷ rest ↦ record { slots = set slab.slots key (some value); vacant = rest }
+      ]
+
+  abbrev pub removed : Slab T → (key : ℕ) → Slab T
+  removed slab key = record { slots = set slab.slots key none; vacant = key ∷ slab.vacant }
+
+  -- The value under a key that has one is now this.
+  abbrev pub changed : Slab T → (key : ℕ) → T → Slab T
+  changed slab key value = record { slots = set slab.slots key (some value); vacant = slab.vacant }
+
+  -- Without the empty ones at the end.
+  abbrev pub attach : Option T → List (Option T) → List (Option T)
+  attach none [] = []
+  attach slot rest = slot ∷ rest
+
+  abbrev pub trimmed : List (Option T) → List (Option T)
+  trimmed [] = []
+  trimmed (slot ∷ rest) = attach slot (trimmed rest)
+
+  -- If that drops a key, the vacant ones are used from the lowest to the highest from then on.
+  abbrev pub shrunk : Slab T → Slab T
+  shrunk slab =
+      let left = trimmed slab.slots in
+      cond (eqb (length left) (length slab.slots)) slab (record { slots = left; vacant = vacant_from 0 left })
+
+-- ---- How the code keeps it
+
+abbrev pub occupied : List (Option ℕ) → ℕ
+occupied [] = 0
+occupied (none ∷ rest) = suc (occupied rest)
+occupied (some _ ∷ rest) = occupied rest
+
+-- The list of vacant entries that starts at `next` has these keys, and ends with the number of entries.
+abbrev pub Chain : (links : List (Option ℕ)) (next : ℕ) (keys : List ℕ) → Type 0
+Chain links next [] = next ≡ length links
+Chain links next (key ∷ rest) =
+    (next ≡ key) × (after : ℕ) × (get_elem? links key ≡ some (some after)) × Chain links after rest
+
+-- It has every vacant entry, since its length is the number of those.
+abbrev pub Threaded : (links : List (Option ℕ)) (len next : ℕ) → Type 0
+Threaded links len next =
+    (len ≡ occupied links) × (keys : List ℕ) × Chain links next keys × (length keys + len ≡ length links)
+
+-- Those keys, from the links.
+abbrev pub walk : (fuel : ℕ) (links : List (Option ℕ)) (next : ℕ) → List ℕ
+walk zero _ _ = []
+walk (suc fuel) links next = elim (get_elem? links next) [ some (some after) ↦ next ∷ walk fuel links after | _ ↦ [] ]
+
+mod _ {T : Type 0} where
+  abbrev pub slot : threads-Entry T → Option T
+  slot (Occupied value) = some value
+  slot (Vacant _) = none
+
+  abbrev pub slots : List (threads-Entry T) → List (Option T)
+  slots entries = map slot entries
+
+  -- Where a vacant entry leads.
+  abbrev pub link : threads-Entry T → Option ℕ
+  link (Occupied _) = none
+  link (Vacant next) = some next
+
+  abbrev pub links : List (threads-Entry T) → List (Option ℕ)
+  links entries = map link entries
+
+  -- Nothing but vacant entries were taken off the end, and all of those.
+  abbrev pub Trims : (before after : List (threads-Entry T)) → Type 0
+  Trims before after =
+      (slots after ≡ trimmed (slots before))
+      × (occupied (links after) ≡ occupied (links before))
+      × (length after ≡ length before → after ≡ before)
