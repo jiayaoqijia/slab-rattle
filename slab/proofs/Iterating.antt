@@ -1,10 +1,10 @@
 -- What is left of an iterator over the entries.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.slab.specs use pairs_from, slot, slots
 from Rattle.slab.types use Occupied, Vacant, threads-Entry
 from native.List use length, length-map, lengths
-from std.List use List, [], append-nil, map, map-append, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, map-append, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 

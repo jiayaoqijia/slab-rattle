@@ -2,18 +2,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Iterators {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.alloc.contracts use vec-into_iter-IntoIter-read-Hidden
 from Rattle.core.specs.Traits.Iterator use YieldsLast, YieldsLastRef
 use Rattle.slab.crate.needs {𝓁} as needs
 from Rattle.slab.crate.proofs.Iterating use Left, back_gives, back_left, back_rest, back_vacant
 from Rattle.slab.crate.proofs.Threads use count_is
 from Rattle.slab.specs use pairs_from, slots
-from Rattle.slab.types use Occupied, Vacant, threads-Entry
-from native.List use length, length-map
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from native.List use length
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub iter-impl-Slab-T-iter-invariant_of-result : needs.iter-impl-Slab-T-iter-invariant_of-result-goal
 iter-impl-Slab-T-iter-invariant_of-result _ known =
