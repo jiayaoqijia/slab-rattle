@@ -4,7 +4,7 @@ use crate::Slab;
 use std::marker::Model;
 
 /// A contract sees the slab, as it is and as it ends.
-#[derive(Drop)]
+#[derive_where(Drop)]
 pub struct VacantEntry<'a, T> {
     slab: &'a mut Slab<T>,
 }

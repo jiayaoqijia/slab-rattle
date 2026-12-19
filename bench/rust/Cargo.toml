@@ -1,0 +1,13 @@
+# The same benchmark, with the Rust crate.
+[package]
+name = "bench-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+slab = "=0.4.12"
+
+[profile.release]
+lto = true
+codegen-units = 1

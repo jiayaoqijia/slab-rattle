@@ -1,0 +1,13 @@
+# Writes random runs of calls on a `Slab`, with what the Rust crate gives.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+slab = "=0.4.12"
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

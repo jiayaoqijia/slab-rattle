@@ -8,6 +8,7 @@ use std::slice;
 use std::vec;
 
 /// A contract sees the pairs that are left.
+#[derive_where(Drop)]
 pub struct Iter<'a, T> {
     entries: slice::Iter<'a, Entry<T>>,
     /// The keys of the entries that are left are from `first` up to `past`.
