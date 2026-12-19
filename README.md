@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="" />
+</p>
+
 <h1 align="center">slab-rattle</h1>
 
 <p align="center">
@@ -25,6 +29,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> &middot;
   <a href="#formal-verification">Formal verification</a> &middot;
+  <a href="#what-it-took">What it took</a> &middot;
   <a href="#design">Design</a> &middot;
   <a href="#api">API</a> &middot;
   <a href="#tests">Tests</a> &middot;
@@ -189,12 +194,25 @@ one key leaves what every other key has.
 The proofs say nothing about how long a call takes, how much memory it uses or what can be learnt from its timing. A
 program can still end because it has no stack or heap left. Nor do the contracts
 say that removed values are dropped. The tests count that.
+[SOUNDNESS.md](SOUNDNESS.md) has the whole list.
 
 ### A bug that can't happen here
 
 [RUSTSEC-2025-0047](https://rustsec.org/advisories/RUSTSEC-2025-0047.html) reports that `get_disjoint_mut` of `slab`
 0.4.10 compared the keys with the capacity instead of the length, and so lent memory without a value. It was fixed in
 0.4.11. Here, the build refuses code with that error.
+
+## What it took
+
+Lines, without comments and blank ones:
+
+| Code | Contracts and specification | Proofs |
+|--:|--:|--:|
+| 512 | 260 | 2,626 |
+
+That is about five lines of proof for each line of code. Most of them are about the list of vacant keys: that it has each
+vacant key once, and that this is still so after every function. A reader can skip them, since the build checks them.
+The contracts and the specification have to be read.
 
 ## Design
 
@@ -309,20 +327,22 @@ therefore read against its contract too, and breaks it.
 ## Benchmarks
 
 Nanoseconds for one call with 1,000 values of 8 bytes, and the lower the better. `Rust` is `slab` 0.4.12, compiled by
-rustc 1.75 with LTO.
+rustc 1.97 with LTO. A Rattle program always needs a processor with AVX2, and Rust's default is any x86-64, so there is
+a column for each.
 
-| | This crate | Rust |
-|:--|--:|--:|
-| `insert`, into a new slab | **2.4** | 2.5 |
-| `remove`, then `insert` | 2.0 | **1.6** |
-| `get` | 1.9 | **1.2** |
-| `get_mut` | **1.6** | 2.0 |
-| `get_disjoint_mut`, 4 keys | 13.0 | **8.8** |
-| `iter`, with 1 in 4 vacant | **1.2** | 1.4 |
+| | This crate | Rust, with AVX2 | Rust, as it comes |
+|:--|--:|--:|--:|
+| `insert`, into a new slab | 2.5 | **2.4** | 2.5 |
+| `remove`, then `insert` | 2.0 | **1.9** | 2.3 |
+| `get` | 1.9 | **1.4** | **1.4** |
+| `get_mut` | **1.6** | 1.7 | **1.6** |
+| `get_disjoint_mut`, 4 keys | 13.1 | **8.3** | 8.4 |
+| `iter`, with 1 in 4 vacant | **1.2** | 2.0 | 1.4 |
 
 These are the best of three runs on a shared cloud machine (Intel Xeon at 2.2 GHz), so small differences mean little.
 `get_disjoint_mut` checks the keys twice, once itself and once in the slice's own method, because that needs no
-`unsafe`. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
+`unsafe`. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source. For AVX2 in Rust, set
+`RUSTFLAGS="-C target-feature=+avx2"`.
 
 ## FAQ
 
@@ -368,6 +388,8 @@ its source.
 The interface, and the design with a list of vacant entries, follow [`slab`](https://github.com/tokio-rs/slab),
 copyright (c) 2019 Carl Lerche, which is under the [MIT license](licenses/slab/LICENSE). Its authors have no part in
 this port.
+
+[THIRD_PARTY.md](THIRD_PARTY.md) says what comes from where.
 
 The layout of this page follows [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
 [ETH2030](https://github.com/alt-research/eth2030).

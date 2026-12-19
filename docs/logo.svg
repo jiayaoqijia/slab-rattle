@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="slab-rattle: four cells, one of them with a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <g fill="#22345c" stroke="#7fa7ff" stroke-width="4">
+    <rect x="34" y="32" width="28" height="28" rx="6"/>
+    <rect x="34" y="68" width="28" height="28" rx="6"/>
+  </g>
+  <rect x="68" y="32" width="26" height="28" rx="6" fill="none" stroke="#4f6fa8" stroke-width="4" stroke-dasharray="6 6"/>
+  <path d="M69 82 L78 92 L95 69" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

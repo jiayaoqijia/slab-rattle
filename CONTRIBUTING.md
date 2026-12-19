@@ -22,4 +22,4 @@ ran.
 
 Your contribution will be under the [GNU General Public License, version 3](LICENSE), like the rest. Start each new
 source file with the two lines that the others have. If you take code from elsewhere, say so in the file, and add its
-license to `licenses`.
+license to `licenses` and its source to [THIRD_PARTY.md](THIRD_PARTY.md).
