@@ -1,0 +1,423 @@
+-- The functions that call a closure for each value.
+from RattleGenerated.Prelude use ThisTarget
+mod Closures {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.slab.crate.needs {𝓁} as needs
+from Rattle.slab.crate.proofs.Basics {𝓁} use Lent
+from Rattle.slab.crate.proofs.Moves use
+    Full, Packing, full_more, full_rest, packing_first, packing_last, packing_moves, packing_stops, packing_vacant, Retaining,
+    retaining_first, retaining_last, retaining_none, retaining_some, some_vacant, stopped, then_removed
+from Rattle.slab.crate.proofs.Threads use all_counted, occupied_same, ordered, shown
+from Rattle.slab.specs use
+    Chain, Packs, Retains, Threaded, changed, get, link, links, occupied, removed, slots, vacant_from
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from native.List use get_elem?, length, length-map, length-set, length-take, set
+from std.Bool use cond, false, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub impl-Slab-T-retain-loop-key-init : needs.impl-Slab-T-retain-loop-key-init-goal
+impl-Slab-T-retain-loop-key-init g known =
+    (known.len.ensures.value ∙ sym (length-map known.fields_of-self.entries _)
+      ∙ sym (ap (λ it. length it.slots) known.fields_of-self.is),
+      retaining_first g.F-FnMut.post known.args.keep known.args.self.old)
+
+pub impl-Slab-T-retain-overflow_add-key : needs.impl-Slab-T-retain-overflow_add-key-goal
+impl-Slab-T-retain-overflow_add-key _ known = omega only (known.loop-key-test.is, known.len.range)
+
+pub impl-Slab-T-retain-loop-key-preserved : needs.impl-Slab-T-retain-loop-key-preserved-goal
+impl-Slab-T-retain-loop-key-preserved g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.keep in
+    let before = known.args.self.old in
+    let key = known.loop-key.key in
+    let h = known.loop-key.invariant in
+    let inside : key < length before.slots = omega only (h.0, known.loop-key-test.is) in
+    let up : known.key.result ≡ suc key = omega only known.key.is in
+    (h.0, subst (Retaining gives start before known.after-match-get_mut.keep known.after-match-get_mut.self) (sym up)
+      (elim known.after-match-get_mut.branch [
+        | inl way ↦
+            let lent = subst (Lent known.loop-key.self known.borrow-get_mut.new key) way.in-Some.is known.get_mut.ensures.value in
+            let after : known.after-match-get_mut.self ≡ cond way.keep.result
+                (changed known.loop-key.self key way.in-Some.field-0.new) (removed known.loop-key.self key) =
+              elim way.if-not-keep.branch [
+                | inl gone ↦
+                    way.self-is ∙ gone.self-is
+                    ∙ then_removed known.loop-key.self known.borrow-get_mut.new gone.borrow-try_remove.new key
+                      way.in-Some.field-0.old way.in-Some.field-0.new lent.0 lent.1 gone.try_remove.ensures.after
+                    ∙ sym (ap (λ it. cond it (changed known.loop-key.self key way.in-Some.field-0.new)
+                      (removed known.loop-key.self key)) gone.if-not-keep.is)
+                | inr kept ↦
+                    way.self-is ∙ kept.self-is ∙ lent.1
+                    ∙ sym (ap (λ it. cond it (changed known.loop-key.self key way.in-Some.field-0.new)
+                      (removed known.loop-key.self key)) kept.if-not-keep.is)
+              ] in
+            subst (λ it. Retaining gives start before it known.after-match-get_mut.self (suc key)) (sym way.keep-is)
+              (retaining_some gives start known.loop-key.keep before known.loop-key.self key h.1 inside
+                way.in-Some.field-0.old way.in-Some.field-0.new way.keep.result way.borrow-keep.new
+                known.after-match-get_mut.self lent.0 way.keep.ensures.value after)
+        | inr way ↦
+            let lent = subst (Lent known.loop-key.self known.borrow-get_mut.new key) way.in-None.is known.get_mut.ensures.value in
+            subst (λ it. Retaining gives start before it known.after-match-get_mut.self (suc key)) (sym way.keep-is)
+              (subst (λ it. Retaining gives start before known.loop-key.keep it (suc key)) (sym (way.self-is ∙ lent.1))
+                (retaining_none gives start known.loop-key.keep before known.loop-key.self key h.1 inside lent.0))
+      ]))
+
+pub impl-Slab-T-retain-returns : needs.impl-Slab-T-retain-returns-goal
+impl-Slab-T-retain-returns g known =
+    let h = known.loop-key.invariant in
+    subst (λ it. Retains g.F-FnMut.post known.args.keep 0 known.args.self.old.slots known.args.self.old it) (sym known.end-self)
+      (retaining_last g.F-FnMut.post known.args.keep known.loop-key.keep known.args.self.old known.loop-key.self
+        known.loop-key.key h.1 (omega only (h.0, known.loop-key-test.is)))
+
+-- ---- `compact`
+
+pub threads-pack-moves-init : needs.threads-pack-moves-init-goal
+threads-pack-moves-init g known =
+    packing_first g.F-FnMut.post known.args.rekey known.args.entries.old
+
+pub threads-pack-skips-init : needs.threads-pack-skips-init-goal
+threads-pack-skips-init g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    record { lower = full_rest gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest last }
+
+pub threads-pack-overflow_add-full : needs.threads-pack-overflow_add-full-goal
+threads-pack-overflow_add-full _ known =
+    let next = full_more known.borrow-pop.new known.deref.result.now known.skips.full known.get.result
+        known.in-Some-get.field-0 known.in-Occupied-get.field-0 known.deref.ensures.value known.get.ensures.value
+        known.in-Some-get.is known.in-Occupied-get.is known.skips.invariant.lower in
+    let shorter : length known.borrow-pop.new ≤ length known.moves.entries =
+      subst (λ it. length it ≤ length known.moves.entries) (sym known.pop.ensures.rest)
+        (grind only (length-take (length known.moves.entries - 1) known.moves.entries)) in
+    omega only (next.0, shorter, known.len.ensures.value, known.len.range)
+
+pub threads-pack-skips-preserved : needs.threads-pack-skips-preserved-goal
+threads-pack-skips-preserved _ known =
+    let next = full_more known.borrow-pop.new known.deref.result.now known.skips.full known.get.result
+        known.in-Some-get.field-0 known.in-Occupied-get.field-0 known.deref.ensures.value known.get.ensures.value
+        known.in-Some-get.is known.in-Occupied-get.is known.skips.invariant.lower in
+    let up : suc known.skips.full ≡ known.full.result = omega only known.full.is in
+    record { lower = subst (λ it. Full it (slots known.borrow-pop.new)) up next.1 }
+
+pub threads-pack-skips-smaller : needs.threads-pack-skips-smaller-goal
+threads-pack-skips-smaller _ known =
+    let next = full_more known.borrow-pop.new known.deref.result.now known.skips.full known.get.result
+        known.in-Some-get.field-0 known.in-Occupied-get.field-0 known.deref.ensures.value known.get.ensures.value
+        known.in-Some-get.is known.in-Occupied-get.is known.skips.invariant.lower in
+    omega only (next.0, known.full.is)
+
+pub threads-pack-rebuild-requires : needs.threads-pack-rebuild-requires-goal
+threads-pack-rebuild-requires g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    let after = packing_stops gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest
+        known.in-Occupied.field-0 known.borrow-rekey-in-Occupied.new known.borrow-rekey.new known.skips.full
+        known.len-in-Occupied.result empty.0 last known.skips.invariant.lower empty.1 known.len-in-Occupied.ensures.value
+        (subst (λ it. gives known.moves.rekey
+          (record { old = known.in-Occupied.field-0; new = known.borrow-rekey-in-Occupied.new }, known.len-in-Occupied.result, known.skips.full)
+          it known.borrow-rekey.new) known.if-not-rekey.is known.rekey.ensures.value) in
+    subst (λ it. known.args.occupied ≡ occupied (links it))
+      (sym (known.as_mut_slice.ensures.before ∙ known.push.ensures.value)) (known.requires ∙ sym after.1)
+
+pub threads-pack-returns-then-not-rekey-clause-values : needs.threads-pack-returns-then-not-rekey-clause-values-goal
+threads-pack-returns-then-not-rekey-clause-values g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    let after = packing_stops gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest
+        known.in-Occupied.field-0 known.borrow-rekey-in-Occupied.new known.borrow-rekey.new known.skips.full
+        known.len-in-Occupied.result empty.0 last known.skips.invariant.lower empty.1 known.len-in-Occupied.ensures.value
+        (subst (λ it. gives known.moves.rekey
+          (record { old = known.in-Occupied.field-0; new = known.borrow-rekey-in-Occupied.new }, known.len-in-Occupied.result, known.skips.full)
+          it known.borrow-rekey.new) known.if-not-rekey.is known.rekey.ensures.value) in
+    let from = known.as_mut_slice.ensures.before ∙ known.push.ensures.value in
+    let these : known.args.entries.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let same : slots known.args.entries.new ≡ slots known.as_mut_slice.result.old =
+      ap slots these ∙ known.rebuild.ensures.slots in
+    subst (Packs gives start (slots before)) (sym (same ∙ ap slots from)) after.0
+
+pub threads-pack-returns-then-not-rekey-clause-count : needs.threads-pack-returns-then-not-rekey-clause-count-goal
+threads-pack-returns-then-not-rekey-clause-count g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    let after = packing_stops gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest
+        known.in-Occupied.field-0 known.borrow-rekey-in-Occupied.new known.borrow-rekey.new known.skips.full
+        known.len-in-Occupied.result empty.0 last known.skips.invariant.lower empty.1 known.len-in-Occupied.ensures.value
+        (subst (λ it. gives known.moves.rekey
+          (record { old = known.in-Occupied.field-0; new = known.borrow-rekey-in-Occupied.new }, known.len-in-Occupied.result, known.skips.full)
+          it known.borrow-rekey.new) known.if-not-rekey.is known.rekey.ensures.value) in
+    let from = known.as_mut_slice.ensures.before ∙ known.push.ensures.value in
+    let these : known.args.entries.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let same : slots known.args.entries.new ≡ slots known.as_mut_slice.result.old =
+      ap slots these ∙ known.rebuild.ensures.slots in
+    occupied_same known.args.entries.new known.as_mut_slice.result.old same
+    ∙ ap (λ it. occupied (links it)) from ∙ after.1
+
+pub threads-pack-returns-then-not-rekey-clause-threads : needs.threads-pack-returns-then-not-rekey-clause-threads-goal
+threads-pack-returns-then-not-rekey-clause-threads _ known =
+    let from = known.as_mut_slice.ensures.before ∙ known.push.ensures.value in
+    let these : known.args.entries.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let same : slots known.args.entries.new ≡ slots known.as_mut_slice.result.old =
+      ap slots these ∙ known.rebuild.ensures.slots in
+    subst (λ it. Chain (links known.args.entries.new) known.rebuild.result (vacant_from 0 it)) (sym same)
+      (subst (λ it. Chain (links it) known.rebuild.result (vacant_from 0 (slots known.as_mut_slice.result.old))) (sym these)
+        known.rebuild.ensures.threads)
+
+pub threads-pack-in_bounds-value : needs.threads-pack-in_bounds-value-goal
+threads-pack-in_bounds-value g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    subst (λ it. known.skips.full < length it) (sym known.deref_mut.ensures.before) inside
+
+pub threads-pack-overflow_add-full-in-Vacant : needs.threads-pack-overflow_add-full-in-Vacant-goal
+threads-pack-overflow_add-full-in-Vacant g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    let shorter : length known.borrow-pop.new ≤ length known.moves.entries =
+      subst (λ it. length it ≤ length known.moves.entries) (sym known.pop.ensures.rest)
+        (grind only (length-take (length known.moves.entries - 1) known.moves.entries)) in
+    omega only (inside, shorter, known.len.ensures.value, known.len.range)
+
+pub threads-pack-unreachable!abort-ends : needs.threads-pack-unreachable!abort-ends-goal
+threads-pack-unreachable!abort-ends g known _ =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    absurd (grind_qf only (empty.1, known.deref_mut.ensures.before, known.element-value.is,
+      known.replace.ensures.value, known.in-Occupied-replace.is))
+
+pub threads-pack-unreachable!abort-allowed : needs.threads-pack-unreachable!abort-allowed-goal
+threads-pack-unreachable!abort-allowed g known _ =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let last : get_elem? now (length now - 1) ≡ some (Occupied known.in-Occupied.field-0) =
+      sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some known.in-Occupied.is in
+    let inside : known.skips.full < length rest =
+      some_vacant now rest known.in-Occupied.field-0 known.skips.full
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+        last known.pop.ensures.rest known.skips.invariant.lower in
+    let empty = stopped rest known.deref.result.now known.skips.full known.get.result known.deref.ensures.value
+        known.get.ensures.value inside
+        (elim known.not-in-Some.branch [
+          | inl way ↦ inl way.in-None.is
+          | inr way ↦ inr (way.in-Some-get.field-0, way.in-Some-get.is, way.in-Vacant.field-0, way.in-Vacant.is)
+        ]) in
+    absurd (grind_qf only (empty.1, known.deref_mut.ensures.before, known.element-value.is,
+      known.replace.ensures.value, known.in-Occupied-replace.is))
+
+pub threads-pack-unreachable!abort-in-None-ends : needs.threads-pack-unreachable!abort-in-None-ends-goal
+threads-pack-unreachable!abort-in-None-ends _ known _ =
+    absurd (omega only (known.pop.ensures.some known.in-None-pop.is, known.moves-test.is, known.len.ensures.value))
+
+pub threads-pack-unreachable!abort-in-None-allowed : needs.threads-pack-unreachable!abort-in-None-allowed-goal
+threads-pack-unreachable!abort-in-None-allowed _ known _ =
+    absurd (omega only (known.pop.ensures.some known.in-None-pop.is, known.moves-test.is, known.len.ensures.value))
+
+pub threads-pack-moves-preserved : needs.threads-pack-moves-preserved-goal
+threads-pack-moves-preserved g known =
+    let gives = g.F-FnMut.post in
+    let start = known.args.rekey in
+    let before = known.args.entries.old in
+    let now = known.moves.entries in
+    let rest = known.borrow-pop.new in
+    let h = known.moves.invariant in
+    let after = known.match-pop-in-Some in
+    elim after.branch [
+      | inl way ↦
+          let last : get_elem? now (length now - 1) ≡ some (Occupied way.in-Occupied.field-0) =
+            sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some way.in-Occupied.is in
+          let inside : way.skips.full < length rest =
+            some_vacant now rest way.in-Occupied.field-0 way.skips.full
+              (omega only (known.moves-test.is, known.len.ensures.value, known.requires, h.0))
+              last known.pop.ensures.rest way.skips.invariant.lower in
+          let empty = stopped rest way.deref.result.now way.skips.full way.get.result way.deref.ensures.value
+              way.get.ensures.value inside
+              (elim way.not-in-Some.branch [
+                | inl it ↦ inl it.in-None.is
+                | inr it ↦ inr (it.in-Some-get.field-0, it.in-Some-get.is, it.in-Vacant.field-0, it.in-Vacant.is)
+              ]) in
+          let moved = packing_moves gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest
+              way.in-Occupied.field-0 way.borrow-rekey-in-Occupied.new way.borrow-rekey.new way.skips.full
+              way.len-in-Occupied.result empty.0 last way.skips.invariant.lower empty.1 way.len-in-Occupied.ensures.value
+              (subst (λ it. gives known.moves.rekey
+                (record { old = way.in-Occupied.field-0; new = way.borrow-rekey-in-Occupied.new }, way.len-in-Occupied.result, way.skips.full)
+                it way.borrow-rekey.new) way.if-not-rekey.is way.rekey.ensures.value) in
+          let these : after.entries ≡ set rest way.skips.full (Occupied way.borrow-rekey-in-Occupied.new) =
+            way.entries-is ∙ grind_qf only (way.deref_mut.ensures.before, way.deref_mut.ensures.after, way.end-value,
+              way.replace.ensures.unnamed-2) in
+          let up : after.full ≡ suc way.skips.full = omega only (way.full-is, way.full.is) in
+          subst (λ it. Packing gives start before it after.entries after.full) (sym way.rekey-is)
+            (subst (λ it. Packing gives start before way.borrow-rekey.new it after.full) (sym these)
+              (subst (Packing gives start before way.borrow-rekey.new (set rest way.skips.full (Occupied way.borrow-rekey-in-Occupied.new)))
+                (sym up) moved))
+      | inr way ↦
+          let last : get_elem? now (length now - 1) ≡ some (Vacant way.in-Vacant-pop.field-0) =
+            sym known.pop.ensures.last ∙ known.in-Some.is ∙ ap some way.in-Vacant-pop.is in
+          let dropped = packing_vacant gives start known.moves.rekey before now known.moves.full h rest known.pop.ensures.rest
+              way.in-Vacant-pop.field-0 last in
+          subst (λ it. Packing gives start before it after.entries after.full) (sym way.rekey-is)
+            (subst (λ it. Packing gives start before known.moves.rekey it after.full) (sym way.entries-is)
+              (subst (Packing gives start before known.moves.rekey rest) (sym way.full-is) dropped))
+    ]
+
+pub threads-pack-moves-smaller : needs.threads-pack-moves-smaller-goal
+threads-pack-moves-smaller _ known =
+    let after = known.match-pop-in-Some in
+    let same : length after.entries ≡ length known.borrow-pop.new =
+      elim after.branch [
+        | inl way ↦
+            ap length (way.entries-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value)
+            ∙ length-set way.deref_mut.result.old way.skips.full way.borrow-replace.new
+            ∙ ap length way.deref_mut.ensures.before
+        | inr way ↦ ap length way.entries-is
+      ] in
+    let shorter : length known.borrow-pop.new ≤ length known.moves.entries - 1 =
+      subst (λ it. length it ≤ length known.moves.entries - 1) (sym known.pop.ensures.rest)
+        (grind only (length-take (length known.moves.entries - 1) known.moves.entries)) in
+    omega only (same, shorter, known.moves-test.is, known.len.ensures.value)
+
+pub threads-pack-returns-clause-values : needs.threads-pack-returns-clause-values-goal
+threads-pack-returns-clause-values g known =
+    let after = packing_last g.F-FnMut.post known.args.rekey known.moves.rekey known.args.entries.old known.moves.entries
+        known.moves.full known.moves.invariant
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires)) in
+    subst (λ it. Packs g.F-FnMut.post known.args.rekey (slots known.args.entries.old) (slots it)) (sym known.end-entries) after.0
+
+pub threads-pack-returns-clause-count : needs.threads-pack-returns-clause-count-goal
+threads-pack-returns-clause-count _ known =
+    ap (λ it. occupied (links it)) known.end-entries ∙ known.moves.invariant.0
+
+pub threads-pack-returns-clause-threads : needs.threads-pack-returns-clause-threads-goal
+threads-pack-returns-clause-threads g known =
+    let after = packing_last g.F-FnMut.post known.args.rekey known.moves.rekey known.args.entries.old known.moves.entries
+        known.moves.full known.moves.invariant
+        (omega only (known.moves-test.is, known.len.ensures.value, known.requires)) in
+    let all : known.args.occupied ≡ length (links known.moves.entries) =
+      omega only (known.requires, known.moves.invariant.0, all_counted 0 known.moves.entries, ap length after.1,
+        length-map known.moves.entries link) in
+    subst (λ it. Chain (links it) known.args.occupied (vacant_from 0 (slots it))) (sym known.end-entries)
+      (subst (Chain (links known.moves.entries) known.args.occupied) (sym after.1) all)
+
+pub impl-Slab-T-compact-invariant_of-self : needs.impl-Slab-T-compact-invariant_of-self-goal
+impl-Slab-T-compact-invariant_of-self _ known = record {
+  threaded = subst (λ it. Threaded (links it) known.fields_of-self.len known.pack-next.result)
+      (sym known.shrink_to_fit.ensures.value)
+      (ordered known.borrow-pack.new known.fields_of-self.len known.pack-next.result
+        (known.invariant_of-self.threaded.0 ∙ sym known.pack-next.ensures.count) known.pack-next.ensures.threads).0;
+}
+
+pub impl-Slab-T-compact-returns-clause-vacant : needs.impl-Slab-T-compact-returns-clause-vacant-goal
+impl-Slab-T-compact-returns-clause-vacant _ known =
+    let these = ap (λ it. shown it known.pack-next.result) known.shrink_to_fit.ensures.value in
+    let whole = known.end-self ∙ these
+        ∙ (ordered known.borrow-pack.new known.fields_of-self.len known.pack-next.result
+          (known.invariant_of-self.threaded.0 ∙ sym known.pack-next.ensures.count) known.pack-next.ensures.threads).1 in
+    ap (λ it. it.vacant) whole ∙ sym (ap (λ it. vacant_from 0 it.slots) whole)

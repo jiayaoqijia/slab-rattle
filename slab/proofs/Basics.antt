@@ -194,7 +194,7 @@ impl-Slab-T-try_remove-returns-clause-after _ known =
     ∙ sym (ap (λ it. cond it (removed known.args.self.old known.args.key) known.args.self.old) holds)
 
 -- `get_mut` lends the value itself, or else nothing changes.
-abbrev Lent : {T : Type 0} (old new : Slab T) (key : ℕ) → Option (MutValue T) → Type 0
+abbrev pub Lent : {T : Type 0} (old new : Slab T) (key : ℕ) → Option (MutValue T) → Type 0
 Lent old new key (some value) = (get old key ≡ some value.old) × (new ≡ changed old key value.new)
 Lent old new key none = (get old key ≡ none) × (new ≡ old)
 

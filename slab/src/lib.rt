@@ -198,6 +198,35 @@ impl<T> Slab<T> {
         self.next = 0;
     }
 
+    /// Asks `keep` about each value, from the lowest key to the highest, and removes the ones that it
+    /// doesn't want.
+    pub fn retain<F: FnMut(usize, &mut T) -> bool + Unconditional + Drop>(&mut self, mut keep: F)
+    where
+        T: Drop,
+        ensures { specs.Retains F-FnMut.post keep 0 self.old.slots self.old self.new }
+    {
+        let (mut key, end) = (0, self.entries.len());
+        while key < end {
+            if let Some(value) = self.get_mut(key) {
+                if !keep(key, value) {
+                    drop(self.try_remove(key));
+                }
+            }
+            key += 1;
+        }
+    }
+
+    /// Moves values from the highest keys to the lowest vacant ones, until no key between is vacant.
+    /// `rekey` is told of each move before it is made, with the old key and the new one, and can stop
+    /// it and all later ones by returning `false`.
+    pub fn compact<F: FnMut(&mut T, usize, usize) -> bool + Unconditional + Drop>(&mut self, rekey: F)
+        ensures values { specs.Packs F-FnMut.post rekey self.old.slots self.new.slots }
+        ensures vacant { self.new.vacant ≡ specs.vacant_from 0 self.new.slots }
+    {
+        self.next = threads::pack(&mut self.entries, self.len, rekey);
+        self.entries.shrink_to_fit();
+    }
+
     /// Gives back the memory after the last value. No key of a value changes.
     pub fn shrink_to_fit(&mut self)
         ensures { self.new ≡ specs.shrunk self.old }

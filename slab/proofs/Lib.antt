@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Basics
+pub mod Closures
+pub mod Moves
 pub mod Shrinking
 pub mod Threads
 
@@ -24,6 +26,33 @@ pub from Rattle.slab.crate.proofs.Basics use
     impl-Slab-T-try_remove-returns-clause-after,
     impl-Slab-T-try_remove-unreachable!abort-allowed,
     impl-Slab-T-vacant_key-returns
+pub from Rattle.slab.crate.proofs.Closures use
+    impl-Slab-T-compact-invariant_of-self,
+    impl-Slab-T-compact-returns-clause-vacant,
+    impl-Slab-T-retain-loop-key-init,
+    impl-Slab-T-retain-loop-key-preserved,
+    impl-Slab-T-retain-overflow_add-key,
+    impl-Slab-T-retain-returns,
+    threads-pack-in_bounds-value,
+    threads-pack-moves-init,
+    threads-pack-moves-preserved,
+    threads-pack-moves-smaller,
+    threads-pack-overflow_add-full,
+    threads-pack-overflow_add-full-in-Vacant,
+    threads-pack-rebuild-requires,
+    threads-pack-returns-clause-count,
+    threads-pack-returns-clause-threads,
+    threads-pack-returns-clause-values,
+    threads-pack-returns-then-not-rekey-clause-count,
+    threads-pack-returns-then-not-rekey-clause-threads,
+    threads-pack-returns-then-not-rekey-clause-values,
+    threads-pack-skips-init,
+    threads-pack-skips-preserved,
+    threads-pack-skips-smaller,
+    threads-pack-unreachable!abort-allowed,
+    threads-pack-unreachable!abort-ends,
+    threads-pack-unreachable!abort-in-None-allowed,
+    threads-pack-unreachable!abort-in-None-ends
 pub from Rattle.slab.crate.proofs.Shrinking use
     impl-Slab-T-shrink_to_fit-invariant_of-self,
     impl-Slab-T-shrink_to_fit-returns,

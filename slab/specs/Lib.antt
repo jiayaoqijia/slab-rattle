@@ -2,10 +2,12 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.slab.types use threads-Entry, Occupied, Vacant
+from RattleOwnership.References use MutValue
 from native.Bool use eqb
 from native.List use get_elem?, length, set
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use Lift
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -85,6 +87,38 @@ mod _ {T : Type 0} where
   shrunk slab =
       let left = trimmed slab.slots in
       cond (eqb (length left) (length slab.slots)) slab (record { slots = left; vacant = vacant_from 0 left })
+
+-- ---- The functions that call a closure for each value
+
+mod _ {State T : Type 0} where
+  -- From `key` on, the closure is lent each value with its key, and may change it. One that it doesn't
+  -- keep is removed, so its key is the next that `insert` gives.
+  abbrev pub Retains {𝓁} : (gives : State → ℕ × MutValue T → Bool → State → Type 𝓁)
+      → State
+      → (key : ℕ) (rest : List (Option T)) (now : Slab T)
+      → (after : Slab T) → Type 𝓁
+  Retains _ _ _ [] now after = Lift {0, 𝓁} (after ≡ now)
+  Retains gives state key (none ∷ rest) now after = Retains gives state (suc key) rest now after
+  Retains gives state key (some value ∷ rest) now after =
+      (new : T) × (stays : Bool) × (next : State)
+      × gives state (key, record { old = value; new = new }) stays next
+      × Retains gives next (suc key) rest (cond stays (changed now key new) (removed now key)) after
+
+  -- A vacant last key is dropped. A value there goes to the first vacant key, if the closure agrees.
+  pub data Packs {𝓁} (gives : State → MutValue T × ℕ × ℕ → Bool → State → Type 𝓁) : State → (before after : List (Option T)) → Type 𝓁 where
+    full : {state : State} {slots : List (Option T)} → vacant_from 0 slots ≡ [] → Packs gives state slots slots
+    drops : {state : State} {slots after : List (Option T)}
+        → Packs gives state slots after
+        → Packs gives state (slots ++ [ none ]) after
+    moves : {state next : State} {slots after : List (Option T)} {value new : T} {to : ℕ} {others : List ℕ}
+        → vacant_from 0 slots ≡ to ∷ others
+        → gives state (record { old = value; new = new }, length slots, to) true next
+        → Packs gives next (set slots to (some new)) after
+        → Packs gives state (slots ++ [ some value ]) after
+    stops : {state next : State} {slots : List (Option T)} {value new : T} {to : ℕ} {others : List ℕ}
+        → vacant_from 0 slots ≡ to ∷ others
+        → gives state (record { old = value; new = new }, length slots, to) false next
+        → Packs gives state (slots ++ [ some value ]) (slots ++ [ some new ])
 
 -- ---- How the code keeps it
 

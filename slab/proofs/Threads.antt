@@ -142,7 +142,7 @@ occupied_vacant [] _ = refl
 occupied_vacant (none ∷ rest) next = ap suc (occupied_vacant rest next)
 occupied_vacant (some _ ∷ rest) next = occupied_vacant rest next
 
-occupied_put : (links : List (Option ℕ)) (i : ℕ) {after : ℕ}
+pub occupied_put : (links : List (Option ℕ)) (i : ℕ) {after : ℕ}
     → get_elem? links i ≡ some (some after)
     → occupied (set links i none) ≡ suc (occupied links)
 occupied_put [] _ e = absurd (none-ne-some _ e)
@@ -454,6 +454,24 @@ mod _ {T : Type 0} where
   all_counted from (Occupied _ ∷ rest) = omega (all_counted (suc from) rest)
   all_counted from (Vacant _ ∷ rest) = grind only (all_counted (suc from) rest, lengths)
 
+  -- Entries with the same slots have as many values.
+  pub occupied_same : (one other : List (threads-Entry T))
+      → slots one ≡ slots other
+      → occupied (links one) ≡ occupied (links other)
+  occupied_same one other same =
+      omega only (all_counted 0 one, all_counted 0 other, ap (λ it. length (vacant_from 0 it)) same,
+        sym (length-map one slot) ∙ ap length same ∙ length-map other slot)
+
+  -- A list from the lowest vacant key to the highest has all of them.
+  pub ordered : (entries : List (threads-Entry T)) (len next : ℕ)
+      → len ≡ occupied (links entries)
+      → Chain (links entries) next (vacant_from 0 (slots entries))
+      → Threaded (links entries) len next × (shown entries next ≡ made (slots entries) (vacant_from 0 (slots entries)))
+  ordered entries len next counts chain =
+      let all = all_counted 0 entries in
+      ((counts, vacant_from 0 (slots entries), chain, omega only (counts, all, length-map entries link)),
+        shown_is entries next (vacant_from 0 (slots entries)) (omega only all) chain)
+
   pub one_less : (entries : List (threads-Entry T)) (after : ℕ)
       → (trimmed (slots (entries ++ [ Vacant after ])) ≡ trimmed (slots entries))
         × (occupied (links (entries ++ [ Vacant after ])) ≡ occupied (links entries))
@@ -547,7 +565,7 @@ mod _ {T : Type 0} where
       (omega only h.0, h.1, h.2 ∙ vacant_same 0 index (slots before) full,
         subst (λ it. Chain (links now) next (vacant_from index it)) (sym below) h.3)
 
-  popped : (entries rest : List (threads-Entry T)) {last : threads-Entry T}
+  pub popped : (entries rest : List (threads-Entry T)) {last : threads-Entry T}
       → get_elem? entries (length entries - 1) ≡ some last
       → rest ≡ take (length entries - 1) entries
       → entries ≡ rest ++ [ last ]

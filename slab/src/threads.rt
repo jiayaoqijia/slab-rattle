@@ -1,5 +1,8 @@
 //! The entries of a slab. The vacant ones form a list, which each threads to the next.
 
+use std::marker::Unconditional;
+use std::mem;
+
 /// The last vacant entry has the number of entries in place of a next one.
 #[derive(Drop)]
 pub(crate) enum Entry<T> {
@@ -41,4 +44,38 @@ pub(crate) fn rebuild<T>(entries: &mut [Entry<T>], occupied: usize) -> usize
         }
     }
     next
+}
+
+/// Moves values from the end to the first vacant entries, and returns the first one that is still vacant.
+pub(crate) fn pack<T, F: FnMut(&mut T, usize, usize) -> bool + Unconditional + Drop>(
+    entries: &mut Vec<Entry<T>>,
+    occupied: usize,
+    mut rekey: F,
+) -> usize
+    requires { occupied ≡ specs.occupied (specs.links entries.old) }
+    ensures values { specs.Packs F-FnMut.post rekey (specs.slots entries.old) (specs.slots entries.new) }
+    ensures count { specs.occupied (specs.links entries.new) ≡ specs.occupied (specs.links entries.old) }
+    ensures threads { specs.Chain (specs.links entries.new) result (specs.vacant_from 0 (specs.slots entries.new)) }
+{
+    let mut full = 0;
+    'moves: while entries.len() > occupied {
+        match entries.pop() {
+            Some(Entry::Occupied(mut value)) => {
+                'skips: while let Some(Entry::Occupied(_)) = entries.get(full) {
+                    full += 1;
+                }
+                if !rekey(&mut value, entries.len(), full) {
+                    entries.push(Entry::Occupied(value));
+                    return rebuild(entries.as_mut_slice(), occupied);
+                }
+                match mem::replace(&mut entries[full], Entry::Occupied(value)) {
+                    Entry::Vacant(_) => full += 1,
+                    Entry::Occupied(_other) => unreachable!(),
+                }
+            }
+            Some(Entry::Vacant(_)) => {}
+            None => unreachable!(),
+        }
+    }
+    occupied
 }

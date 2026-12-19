@@ -2,11 +2,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌≤◌
 use Rattle.slab.crate.given {𝓁} as asked_for
 from Rattle.slab.crate.given {𝓁} use Slab-is_parametric-goal
+from Rattle.slab.crate.proofs.Moves use Full, Packing, Retaining
 from Rattle.slab.crate.proofs.Threads use Rebuilt, Trimming
-from Rattle.slab.specs use Threaded, link, links
+from Rattle.slab.specs use Threaded, link, links, slots
 from Rattle.slab.contracts {𝓁} use threads-Entry-read
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
 from RattleOwnership.Ends use Ends
@@ -14,6 +15,7 @@ from RattleOwnership.Model use Model, number, pair
 from RattleOwnership.Model use left_of, number_of, right_of, unlisted
 from native.List use length
 from std.List use List, [], map, ◌∷◌
+from std.Logic use Lift
 from std.Path use refl, subst, ◌≡◌
 
 -- What an entry leads to doesn't depend on how a value is read.
@@ -61,4 +63,20 @@ abbrev pub threads-rebuild : (g : _) → asked_for.threads-rebuild-given g
 threads-rebuild _ = record {
   loop-left = λ now. Rebuilt now.args.entries.old now.entries.old now.next now.index now.left;
   loop-left-measure = λ now. now.index;
+}
+
+abbrev pub impl-Slab-T-retain : (g : _) → asked_for.impl-Slab-T-retain-given g
+impl-Slab-T-retain g = record {
+  loop-key = λ now.
+      (now.end ≡ length now.args.self.old.slots)
+      × Retaining g.F-FnMut.post now.args.keep now.args.self.old now.keep now.self.old now.key;
+  loop-key-measure = λ now. now.end - now.key;
+}
+
+abbrev pub threads-pack : (g : _) → asked_for.threads-pack-given g
+threads-pack g = record {
+  moves = λ now. Packing g.F-FnMut.post now.args.rekey now.args.entries.old now.rekey now.entries.old now.full;
+  moves-measure = λ now. length now.entries;
+  skips = λ now. Lift {0, 𝓁} (Full now.full (slots now.entries.old));
+  skips-measure = λ now. length now.entries - now.full;
 }
