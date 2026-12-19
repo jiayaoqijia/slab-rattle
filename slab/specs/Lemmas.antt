@@ -1,15 +1,38 @@
--- For callers: a change under one key leaves what the others have.
+-- Copyright 2026 The slab-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
 
-from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+-- For callers: what a key has after a change, and that a change under one key leaves what the others have.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_set_other
 from Rattle.slab.specs use Slab, changed, flat, get, inserted, removed, vacant_key
-from native.List use get_elem?, get_elem?-eq-none, length, lengths
+from native.List use get_elem?, get_elem?-eq-none, length, lengths, set
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 mod _ {T : Type 0} where
+  after_set : (slots : List (Option T)) (key : ℕ) (before value : T)
+      → flat (get_elem? slots key) ≡ some before
+      → flat (get_elem? (set slots key (some value)) key) ≡ some value
+  after_set [] key before value is = absurd grind
+  after_set (_ ∷ _) zero before value is = refl
+  after_set (_ ∷ rest) (suc key) before value is = after_set rest key before value is
+
+  after_unset : (slots : List (Option T)) (key : ℕ) → flat (get_elem? (set slots key none) key) ≡ none
+  after_unset [] key = refl
+  after_unset (_ ∷ _) zero = refl
+  after_unset (_ ∷ rest) (suc key) = after_unset rest key
+
+  pub get_changed_same : (slab : Slab T) (key : ℕ) (before value : T)
+      → get slab key ≡ some before
+      → get (changed slab key value) key ≡ some value
+  get_changed_same slab key before value is = after_set slab.slots key before value is
+
+  pub get_removed_same : (slab : Slab T) (key : ℕ) → get (removed slab key) key ≡ none
+  get_removed_same slab key = after_unset slab.slots key
+
   pub get_changed : (slab : Slab T) (key other : ℕ) (value : T) → other ≢ key → get (changed slab key value) other ≡ get slab other
   get_changed slab key other value apart = ap flat (at_set_other slab.slots key other (some value) apart)
 

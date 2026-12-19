@@ -1,3 +1,6 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Values under keys that the collection picks, with the interface of the Rust crate `slab`.
 //!
 //! A contract sees what each key has, and the vacant keys in the order in which `insert` will use

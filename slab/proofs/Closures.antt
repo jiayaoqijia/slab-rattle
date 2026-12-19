@@ -1,3 +1,6 @@
+-- Copyright 2026 The slab-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- The functions that call a closure for each value.
 from RattleGenerated.Prelude use ThisTarget
 mod Closures {𝓁} ⦃this_target : ThisTarget⦄ where

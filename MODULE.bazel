@@ -1,7 +1,7 @@
 """A slab of values with stable keys in Rattle, with proofs.
 
-Rattle has no package manager, so this module finds the Rattle checkout by path. Change the path
-below to where `rattle/` of https://github.com/anthropics/rattle lies on your machine.
+Rattle has no package manager, so this module finds Rattle by path: clone
+https://github.com/anthropics/rattle beside this repository, or change the path below.
 """
 
 module(name = "slab_rattle")
@@ -9,5 +9,5 @@ module(name = "slab_rattle")
 bazel_dep(name = "rattle")
 local_path_override(
     module_name = "rattle",
-    path = "/home/ubuntu/rattle/rattle",
+    path = "../rattle/rattle",
 )

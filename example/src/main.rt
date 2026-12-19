@@ -1,0 +1,53 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Uses a slab, and proves something about a function that does.
+
+ghost { from Rattle.slab.specs use Slab as Held, get };
+
+use slab::Slab;
+
+/// Stores a value. The contract says that it's there, and that no other key is affected.
+#[total]
+pub fn store(slab: &mut Slab<u32>, value: u32) -> usize
+    ensures is_there { get slab.new result ≡ Some value }
+    ensures others { (key : ℕ) → key ≢ result → get slab.new key ≡ get slab.old key }
+{
+    slab.insert(value)
+}
+
+/// Replaces the value of a key, if it has one.
+#[total]
+pub fn replace(slab: &mut Slab<u32>, key: usize, value: u32) -> bool
+    ensures there { result ≡ true → get slab.new key ≡ Some value }
+    ensures missing { result ≡ false → slab.new ≡ slab.old × (get slab.old key ≡ None) }
+{
+    match slab.get_mut(key) {
+        Some(place) => {
+            *place = value;
+            true
+        }
+        None => false,
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut slab = Slab::new();
+    let hello = slab.insert("hello");
+    let world = slab.insert("world");
+    assert!(slab[hello] == "hello");
+
+    slab.remove(hello);
+    assert!(!slab.contains(hello));
+    assert!(slab.insert("again") == hello);
+    assert!(slab[world] == "world");
+    for (key, value) in &slab {
+        println!("{key}: {value}");
+    }
+
+    let mut numbers = Slab::new();
+    let key = store(&mut numbers, 7);
+    assert!(replace(&mut numbers, key, 8));
+    assert!(numbers[key] == 8);
+}

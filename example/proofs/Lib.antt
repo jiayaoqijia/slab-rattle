@@ -1,0 +1,21 @@
+-- Copyright 2026 The slab-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.example.crate.needs use replace-returns-clause-there-goal, store-returns-clause-others-goal
+from Rattle.slab.specs use get
+from Rattle.slab.specs.Lemmas use get_changed_same, get_inserted
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub store-returns-clause-others {𝓁} : store-returns-clause-others-goal {𝓁}
+store-returns-clause-others known key apart =
+    ap (λ slab. get slab key) known.insert.ensures.after
+      ∙ get_inserted known.args.slab.old key known.args.value (λ same. apart (same ∙ sym known.insert.ensures.key))
+
+pub replace-returns-clause-there {𝓁} : replace-returns-clause-there-goal {𝓁}
+replace-returns-clause-there known = grind (get_changed_same)

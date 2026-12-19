@@ -1,3 +1,6 @@
+-- Copyright 2026 The slab-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- The list of vacant entries, and what a change of one entry does to it.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌

@@ -1,3 +1,6 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The keys and their values, in the order of the keys.
 
 use crate::Slab;

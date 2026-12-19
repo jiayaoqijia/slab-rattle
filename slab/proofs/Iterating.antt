@@ -1,3 +1,6 @@
+-- Copyright 2026 The slab-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- What is left of an iterator over the entries.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌

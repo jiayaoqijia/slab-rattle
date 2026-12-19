@@ -1,3 +1,6 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Replays the runs of calls in the files named on the command line, which tests/oracle wrote. It compares
 // what each call gives and leaves with what the Rust crate's slab gave and had.
 

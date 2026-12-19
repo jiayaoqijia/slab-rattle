@@ -1,3 +1,6 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Writes random runs of calls on a `Slab`, with what the Rust crate's slab gives and has after each call.
 //
 // A line is `CALL A B ITEMS = ANSWER NEXT LEFT`. Lists are numbers with commas between them, and `-` is an

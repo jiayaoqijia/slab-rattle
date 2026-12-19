@@ -1,0 +1,15 @@
+{
+  "name": "slab-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use slab-rattle, a proved `Slab<T>` for Rattle that stores values under small integer keys which stay valid until removal.",
+  "plugins": [
+    {
+      "name": "slab-rattle",
+      "source": "./",
+      "description": "Use slab-rattle, a proved `Slab<T>` for Rattle that stores values under small integer keys which stay valid until removal."
+    }
+  ]
+}

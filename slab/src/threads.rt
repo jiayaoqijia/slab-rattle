@@ -1,3 +1,6 @@
+// Copyright 2026 The slab-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The entries of a slab. The vacant ones form a list, which each threads to the next.
 
 use std::marker::Unconditional;
