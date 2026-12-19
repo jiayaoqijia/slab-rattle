@@ -6,7 +6,12 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod disjoint;
 mod threads;
+mod vacant;
+
+pub use disjoint::GetDisjointMutError;
+pub use vacant::VacantEntry;
 
 use std::marker::{Model, Unconditional};
 use std::mem;
@@ -140,6 +145,8 @@ impl<T> Slab<T> {
     pub fn insert(&mut self, value: T) -> usize
         ensures key { result ≡ specs.vacant_key self.old }
         ensures after { self.new ≡ specs.inserted self.old value }
+        ensures was_vacant { specs.get self.old result ≡ None }
+        ensures is_there { specs.get self.new result ≡ Some value }
     {
         let key = self.next;
         if key == self.entries.len() {

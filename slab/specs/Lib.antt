@@ -1,6 +1,6 @@
 -- What a slab holds, and what each function does to it.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.slab.types use threads-Entry, Occupied, Vacant
 from RattleOwnership.References use MutValue
 from native.Bool use eqb
@@ -10,6 +10,8 @@ from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use Lift
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+pub mod Lemmas
 
 -- What each key has, from key 0 up, and the vacant keys, the next to be used first.
 pub record Slab (T : Type 0) : Type 0 where
@@ -88,6 +90,42 @@ mod _ {T : Type 0} where
       let left = trimmed slab.slots in
       cond (eqb (length left) (length slab.slots)) slab (record { slots = left; vacant = vacant_from 0 left })
 
+-- A slab that was lent, as it is and as it ends.
+abbrev pub SlabMut : Type 0 → Type 0
+SlabMut T = MutValue (Slab T)
+
+-- ---- Lending several values at once
+
+-- No key is there twice.
+abbrev pub Apart : List ℕ → Type 0
+Apart keys =
+    (one other key : ℕ) → get_elem? keys one ≡ some key → get_elem? keys other ≡ some key → one ≡ other
+
+mod _ {T : Type 0} where
+  -- Each value that is lent goes back under its key, as the borrower leaves it.
+  abbrev pub changes : Slab T → List ℕ → List (MutValue T) → Slab T
+  changes slab (key ∷ keys) (value ∷ values) = changes (changed slab key value.new) keys values
+  changes slab _ _ = slab
+
+  abbrev pub Lends : (old new : Slab T) → List ℕ → List (MutValue T) → Type 0
+  Lends old new keys values =
+      (map (get old) keys ≡ map (λ it. some it.old) values) × (new ≡ changes old keys values)
+
+  mod _ (slots : List (Option T)) (keys : List ℕ) where
+    -- The first `count` keys have values.
+    abbrev pub AllHeld : (count : ℕ) → Type 0
+    AllHeld count =
+        (place key : ℕ) → place < count → get_elem? keys place ≡ some key → is_some (flat (get_elem? slots key)) ≡ true
+
+    -- The first key that has no value is after all others, or it is vacant.
+    abbrev pub FirstPastEnd : Type 0
+    FirstPastEnd =
+        (place key : ℕ) × (get_elem? keys place ≡ some key) × AllHeld place × length slots ≤ key
+
+    abbrev pub FirstVacant : Type 0
+    FirstVacant =
+        (place key : ℕ) × (get_elem? keys place ≡ some key) × AllHeld place × (get_elem? slots key ≡ some none)
+
 -- ---- The functions that call a closure for each value
 
 mod _ {State T : Type 0} where
@@ -150,6 +188,10 @@ mod _ {T : Type 0} where
 
   abbrev pub slots : List (threads-Entry T) → List (Option T)
   slots entries = map slot entries
+
+  -- A value is lent from its entry.
+  abbrev pub Opens : MutValue (threads-Entry T) → MutValue T → Type 0
+  Opens entry value = (entry.old ≡ Occupied value.old) × (entry.new ≡ Occupied value.new)
 
   -- Where a vacant entry leads.
   abbrev pub link : threads-Entry T → Option ℕ

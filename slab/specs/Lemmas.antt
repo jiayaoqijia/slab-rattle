@@ -1,0 +1,40 @@
+-- For callers: a change under one key leaves what the others have.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_set_other
+from Rattle.slab.specs use Slab, changed, flat, get, inserted, removed, vacant_key
+from native.List use get_elem?, get_elem?-eq-none, length, lengths
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  pub get_changed : (slab : Slab T) (key other : ℕ) (value : T) → other ≢ key → get (changed slab key value) other ≡ get slab other
+  get_changed slab key other value apart = ap flat (at_set_other slab.slots key other (some value) apart)
+
+  pub get_removed : (slab : Slab T) (key other : ℕ) → other ≢ key → get (removed slab key) other ≡ get slab other
+  get_removed slab key other apart = ap flat (at_set_other slab.slots key other none apart)
+
+  past : (slots : List (Option T)) (other : ℕ) (value : T)
+      → other ≢ length slots
+      → flat (get_elem? (slots ++ [ some value ]) other) ≡ flat (get_elem? slots other)
+  past slots other value apart =
+      let cases : (other < length slots) ⊎ (suc (length slots) ≤ other) = omega only apart in
+      elim cases [
+        | inl inside ↦ ap flat (at_front slots [ some value ] other inside)
+        | inr after ↦
+            ap flat (get_elem?-eq-none (slots ++ [ some value ]) (grind only (after, lengths))
+              ∙ sym (get_elem?-eq-none slots (omega only after)))
+      ]
+
+  pub get_inserted : (slab : Slab T) (other : ℕ) (value : T)
+      → other ≢ vacant_key slab
+      → get (inserted slab value) other ≡ get slab other
+  get_inserted slab other value = by_vacant slab.slots slab.vacant
+    where
+      by_vacant : (slots : List (Option T)) (vacant : List ℕ)
+          → other ≢ vacant_key (record { slots = slots; vacant = vacant })
+          → get (inserted (record { slots = slots; vacant = vacant }) value) other ≡ flat (get_elem? slots other)
+      by_vacant slots [] apart = past slots other value apart
+      by_vacant slots (key ∷ _) apart = ap flat (at_set_other slots key other (some value) apart)

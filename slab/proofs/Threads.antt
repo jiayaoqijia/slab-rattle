@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
-    at_bound, at_set_other, at_set_same, drop_at, has_some, is_nil, same_or_not, with_last
+    at_bound, at_end, at_set_other, at_set_same, drop_at, has_some, is_nil, same_or_not, with_last
 from Rattle.core.specs.Sequences.Slice use GetsOr, IsKept, LendsAt
 from Rattle.slab.specs use
     Chain, Slab, Threaded, Trims, attach, changed, count, flat, get, has, inserted, is_some, link, links, occupied, pairs_from,
@@ -644,6 +644,38 @@ mod _ {T : Type 0} where
           omega only (held.0, trims.1, all_counted 0 these, all_counted 0 middle,
             ap (λ it. length (vacant_from 0 it)) same,
             sym (length-map these slot) ∙ ap length same ∙ length-map middle slot)
+
+-- ---- The key that `insert` gives
+
+mod _ {T : Type 0} (entries : List (threads-Entry T)) (len next : ℕ) (held : Threaded (links entries) len next) where
+  pub was_vacant : get (shown entries next) next ≡ none
+  was_vacant =
+      elim (same_or_not next (length entries)) [
+        | inl new ↦ get_past entries next next (omega only new)
+        | inr old ↦
+            let found = is_vacant entries len next held old in
+            get_is entries next next found.1
+      ]
+
+  pub is_there : (these : List (threads-Entry T)) (then : ℕ) (value : T)
+      → shown these then ≡ inserted (shown entries next) value
+      → get (shown these then) next ≡ some value
+  is_there these then value is =
+      ap (λ it. get it next) is
+      ∙ elim (same_or_not next (length entries)) [
+        | inl new ↦
+            ap (λ it. get (inserted it value) next) (shown_is entries next [] omega (new ∙ sym (length-map entries link)))
+            ∙ ap (λ it. flat (get_elem? (slots entries ++ [ some value ]) it)) (new ∙ sym (length-map entries slot))
+            ∙ ap flat (at_end (slots entries) (some value))
+        | inr old ↦ reused_there (is_vacant entries len next held old)
+      ]
+    where
+      reused_there : (after : ℕ) × (get_elem? entries next ≡ some (Vacant after))
+          → get (inserted (shown entries next) value) next ≡ some value
+      reused_there found =
+          ap (λ it. get it next) (sym (reused entries len next held value found.0 found.1).1)
+          ∙ get_is (set entries next (Occupied value)) found.0 next
+            (at_set_same entries next (Occupied value) (at_bound entries next found.1))
 
 -- ---- What a slice's `get_mut` lends
 

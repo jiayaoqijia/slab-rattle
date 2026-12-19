@@ -3,6 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Basics
 pub mod Closures
+pub mod Disjoint
+pub mod Lending
 pub mod Moves
 pub mod Shrinking
 pub mod Threads
@@ -16,6 +18,8 @@ pub from Rattle.slab.crate.proofs.Basics use
     impl-Slab-T-insert-in_bounds-value,
     impl-Slab-T-insert-invariant_of-self,
     impl-Slab-T-insert-returns-clause-after,
+    impl-Slab-T-insert-returns-clause-is_there,
+    impl-Slab-T-insert-returns-clause-was_vacant,
     impl-Slab-T-insert-unreachable!abort-allowed,
     impl-Slab-T-is_empty-returns,
     impl-Slab-T-len-returns,
@@ -53,6 +57,18 @@ pub from Rattle.slab.crate.proofs.Closures use
     threads-pack-unreachable!abort-ends,
     threads-pack-unreachable!abort-in-None-allowed,
     threads-pack-unreachable!abort-in-None-ends
+pub from Rattle.slab.crate.proofs.Disjoint use
+    disjoint-all_apart-before-preserved,
+    disjoint-all_apart-returns-clause-apart,
+    disjoint-first_missing-all-preserved,
+    disjoint-first_missing-returns-in-Vacant,
+    disjoint-impl-Slab-T-get2_mut-returns,
+    disjoint-impl-Slab-T-get_disjoint_mut-invariant_of-self,
+    disjoint-impl-Slab-T-get_disjoint_mut-map-requires,
+    disjoint-impl-Slab-T-get_disjoint_mut-returns,
+    disjoint-impl-Slab-T-get_disjoint_mut-unreachable!abort-allowed,
+    vacant-impl-VacantEntry-a-T-insert-returns-clause-after,
+    vacant-impl-VacantEntry-a-T-insert-unreachable!abort-allowed
 pub from Rattle.slab.crate.proofs.Shrinking use
     impl-Slab-T-shrink_to_fit-invariant_of-self,
     impl-Slab-T-shrink_to_fit-returns,

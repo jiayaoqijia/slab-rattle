@@ -2,18 +2,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Shrinking {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc
 use Rattle.slab.crate.needs {𝓁} as needs
 from Rattle.slab.crate.proofs.Threads use
-    Rebuilt, all_counted, rebuilt_first, rebuilt_full, rebuilt_last, rebuilt_vacant, set_same, shown, shrinks,
-    some_below, trims_stop, trims_vacant
-from Rattle.slab.specs use Chain, Threaded, Trims, links, shrunk, slots, vacant_from
-from Rattle.slab.types use Occupied, Vacant, threads-Entry
-from native.List use get_elem?, length, set
-from std.List use List
+    Rebuilt, all_counted, rebuilt_first, rebuilt_full, rebuilt_last, rebuilt_vacant, set_same,
+    shrinks, some_below, trims_stop, trims_vacant
+from Rattle.slab.specs use Chain, Trims, links, shrunk, slots, vacant_from
+from Rattle.slab.types use Vacant
+from native.List use length, set
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub threads-trim-returns-in-Occupied : needs.threads-trim-returns-in-Occupied-goal
 threads-trim-returns-in-Occupied _ known =

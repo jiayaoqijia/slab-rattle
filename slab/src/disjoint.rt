@@ -1,0 +1,115 @@
+//! Lending several values at once.
+
+use crate::Slab;
+use crate::threads::Entry;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GetDisjointMutError {
+    IndexVacant,
+    IndexOutOfBounds,
+    OverlappingIndices,
+}
+
+impl<T> Slab<T> {
+    /// It fails if two keys are the same, and else at the first key that has no value. The time is in
+    /// proportion to the square of `N`.
+    pub fn get_disjoint_mut<const N: usize>(&mut self, keys: [usize; N]) -> Result<[&mut T; N], GetDisjointMutError>
+        ensures {
+            elim result [
+              | Ok values ↦ specs.Apart keys × specs.Lends self.old self.new keys values
+              | Err types.OverlappingIndices ↦ (specs.Apart keys → ⊥) × (self.new ≡ self.old)
+              | Err types.IndexOutOfBounds ↦
+                  specs.Apart keys × specs.FirstPastEnd self.old.slots keys × (self.new ≡ self.old)
+              | Err types.IndexVacant ↦
+                  specs.Apart keys × specs.FirstVacant self.old.slots keys × (self.new ≡ self.old)
+            ]
+        }
+    {
+        if !all_apart(&keys) {
+            return Err(GetDisjointMutError::OverlappingIndices);
+        }
+        match first_missing(self.entries.as_slice(), &keys) {
+            Missing::PastEnd => return Err(GetDisjointMutError::IndexOutOfBounds),
+            Missing::Empty => return Err(GetDisjointMutError::IndexVacant),
+            Missing::Nothing => {}
+        }
+        match self.entries.as_mut_slice().get_disjoint_mut(keys) {
+            Ok(entries) => Ok(entries.map(value_of)),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// It panics if the keys are the same.
+    #[track_caller]
+    pub fn get2_mut(&mut self, key1: usize, key2: usize) -> Option<(&mut T, &mut T)>
+        ensures {
+            elim result [
+              | Some (one, other) ↦ specs.Lends self.old self.new (key1 ∷ key2 ∷ []) (one ∷ other ∷ [])
+              | None ↦
+                  ((specs.get self.old key1 ≡ None) ⊎ (specs.get self.old key2 ≡ None)) × (self.new ≡ self.old)
+            ]
+        }
+        panics_only_if { key1 ≡ key2 }
+    {
+        match self.get_disjoint_mut([key1, key2]) {
+            Ok([one, other]) => Some((one, other)),
+            Err(GetDisjointMutError::OverlappingIndices) => panic!("the keys must be different"),
+            Err(_) => None,
+        }
+    }
+}
+
+enum Missing {
+    Nothing,
+    Empty,
+    PastEnd,
+}
+
+fn all_apart(keys: &[usize]) -> bool
+    ensures apart { result ≡ true → specs.Apart keys.now }
+    ensures twice { result ≡ false → specs.Apart keys.now → ⊥ }
+{
+    let mut count = 0;
+    'all: while count < keys.len() {
+        let mut earlier = 0;
+        'before: while earlier < count {
+            if keys[earlier] == keys[count] {
+                return false;
+            }
+            earlier += 1;
+        }
+        count += 1;
+    }
+    true
+}
+
+/// Why the first key that has no value has none.
+fn first_missing<T>(entries: &[Entry<T>], keys: &[usize]) -> Missing
+    ensures {
+        elim result [
+          | types.Nothing ↦ specs.AllHeld (specs.slots entries.now) keys.now (length keys.now)
+          | types.Empty ↦ specs.FirstVacant (specs.slots entries.now) keys.now
+          | types.PastEnd ↦ specs.FirstPastEnd (specs.slots entries.now) keys.now
+        ]
+    }
+{
+    let mut count = 0;
+    'all: while count < keys.len() {
+        match entries.get(keys[count]) {
+            Some(Entry::Occupied(_)) => count += 1,
+            Some(Entry::Vacant(_)) => return Missing::Empty,
+            None => return Missing::PastEnd,
+        }
+    }
+    Missing::Nothing
+}
+
+fn value_of<'a, T>(entry: &'a mut Entry<T>) -> &'a mut T
+    requires { specs.is_some (specs.slot entry.old) ≡ true }
+    ensures { specs.Opens entry result }
+{
+    match entry {
+        Entry::Occupied(value) => value,
+        Entry::Vacant(_) => unreachable!(),
+    }
+}

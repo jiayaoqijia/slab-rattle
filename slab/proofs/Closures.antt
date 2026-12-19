@@ -2,22 +2,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Closures {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.slab.crate.needs {𝓁} as needs
 from Rattle.slab.crate.proofs.Basics {𝓁} use Lent
 from Rattle.slab.crate.proofs.Moves use
-    Full, Packing, full_more, full_rest, packing_first, packing_last, packing_moves, packing_stops, packing_vacant, Retaining,
-    retaining_first, retaining_last, retaining_none, retaining_some, some_vacant, stopped, then_removed
+    Full, Packing, full_more, full_rest, packing_first, packing_last, packing_moves, packing_stops,
+    packing_vacant, Retaining, retaining_first, retaining_last, retaining_none, retaining_some,
+    some_vacant, stopped, then_removed
 from Rattle.slab.crate.proofs.Threads use all_counted, occupied_same, ordered, shown
 from Rattle.slab.specs use
-    Chain, Packs, Retains, Threaded, changed, get, link, links, occupied, removed, slots, vacant_from
-from Rattle.slab.types use Occupied, Vacant, threads-Entry
+    Chain, Packs, Retains, Threaded, changed, get, link, links, occupied, removed, slots,
+    vacant_from
+from Rattle.slab.types use Occupied, Vacant
 from native.List use get_elem?, length, length-map, length-set, length-take, set
-from std.Bool use cond, false, true
-from std.List use []
+from std.Bool use cond
 from std.Logic use inl, inr
-from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub impl-Slab-T-retain-loop-key-init : needs.impl-Slab-T-retain-loop-key-init-goal
 impl-Slab-T-retain-loop-key-init g known =

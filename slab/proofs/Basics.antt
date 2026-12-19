@@ -2,21 +2,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Basics {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from RattleOwnership.References use MutValue, RefValue
 use Rattle.slab.crate.needs {𝓁} as needs
 from Rattle.slab.crate.proofs.Threads use
-    added, counted, fits, get_is, get_past, holds_one, is_vacant, key_is, lent_at, lent_kept, lent_none, made, pushed, reused, rewritten, shown, taken
-from Rattle.slab.specs use Slab, changed, count, get, has, inserted, is_some, link, links, removed, slot, slots, vacant_key, Threaded
-from Rattle.slab.types use Occupied, Vacant, threads-Entry
+    added, counted, get_is, get_past, holds_one, is_there, is_vacant, key_is, lent_at, lent_kept,
+    lent_none, rewritten, shown, taken, was_vacant
+from Rattle.slab.specs use
+    Slab, changed, count, get, has, inserted, is_some, links, removed, vacant_key, Threaded
+from Rattle.slab.types use Occupied, Vacant
 from native.Bool use eqb
-from native.List use get_elem?, length, length-map, lengths, set
-from std.Bool use cond, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
-from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from native.List use get_elem?, length, set
+from std.Bool use cond, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub impl-Slab-T-len-returns : needs.impl-Slab-T-len-returns-goal
 impl-Slab-T-len-returns _ known =
@@ -129,6 +131,20 @@ impl-Slab-T-insert-returns-clause-after _ known =
               old.end-value, old.replace.ensures.unnamed-2),
             old.self-next-is)
       ])).1 ∙ ap (λ it. inserted it known.args.value) (sym known.fields_of-self.is)
+
+pub impl-Slab-T-insert-returns-clause-was_vacant : needs.impl-Slab-T-insert-returns-clause-was_vacant-goal
+impl-Slab-T-insert-returns-clause-was_vacant _ known =
+    ap (λ it. get it known.fields_of-self.next) known.fields_of-self.is
+    ∙ was_vacant known.fields_of-self.entries known.fields_of-self.len known.fields_of-self.next
+      known.invariant_of-self.threaded
+
+pub impl-Slab-T-insert-returns-clause-is_there : needs.impl-Slab-T-insert-returns-clause-is_there-goal
+impl-Slab-T-insert-returns-clause-is_there g known =
+    ap (λ it. get it known.fields_of-self.next) known.end-self
+    ∙ is_there known.fields_of-self.entries known.fields_of-self.len known.fields_of-self.next
+      known.invariant_of-self.threaded known.if-key-len.self-entries known.if-key-len.self-next known.args.value
+      (sym known.end-self ∙ impl-Slab-T-insert-returns-clause-after g known
+        ∙ ap (λ it. inserted it known.args.value) known.fields_of-self.is)
 
 pub impl-Slab-T-try_remove-in_bounds-value : needs.impl-Slab-T-try_remove-in_bounds-value-goal
 impl-Slab-T-try_remove-in_bounds-value _ known =

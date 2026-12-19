@@ -1,0 +1,243 @@
+-- Lending several values, and the key of a vacant entry.
+from RattleGenerated.Prelude use ThisTarget
+mod Disjoint {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
+from Rattle.core.specs.Sequences.Array use Steps
+from Rattle.core.specs.Sequences.Slice.Disjoint use
+    AreDisjoint, FirstIsOutside, FirstOverlaps, KeepOthers
+from Rattle.core.types use
+    IndexOutOfBounds, OverlappingIndices, slice-disjoint-GetDisjointMutError as ForSlice
+use Rattle.slab.crate.needs {𝓁} as needs
+from Rattle.slab.crate.proofs.Lending use
+    OneOf, apart_all, each_lent, held_next, inserted_changed, lends_all, none_past, none_twice,
+    one_place, opens_each
+from Rattle.slab.crate.proofs.Threads use at_map, shown
+from Rattle.slab.specs use
+    AllHeld, Apart, FirstPastEnd, FirstVacant, Lends, Opens, Slab, Threaded, changed, flat, get,
+    inserted, links, slot, slots
+from Rattle.slab.types use
+    Empty, Nothing, Occupied, PastEnd, Vacant, disjoint-GetDisjointMutError as Fault,
+    disjoint-Missing, threads-Entry
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, get_elem?-eq-none, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Lent : {T : Type 0} (old new : Slab T) (key : ℕ) → Option (MutValue T) → Type 0
+Lent old new key (some value) = (get old key ≡ some value.old) × (new ≡ changed old key value.new)
+Lent old new key none = (get old key ≡ none) × (new ≡ old)
+
+pub vacant-impl-VacantEntry-a-T-insert-unreachable!abort-allowed :
+    needs.vacant-impl-VacantEntry-a-T-insert-unreachable!abort-allowed-goal
+vacant-impl-VacantEntry-a-T-insert-unreachable!abort-allowed _ known _ =
+    let nothing = subst (Lent known.borrow-insert.new known.fields_of-self.slab.new known.insert-key.result)
+        known.in-None.is known.get_mut.ensures.value in
+    absurd (none-ne-some _ (sym nothing.0 ∙ known.insert-key.ensures.is_there))
+
+pub vacant-impl-VacantEntry-a-T-insert-returns-clause-after :
+    needs.vacant-impl-VacantEntry-a-T-insert-returns-clause-after-goal
+vacant-impl-VacantEntry-a-T-insert-returns-clause-after _ known =
+    let lent = subst (Lent known.borrow-insert.new known.fields_of-self.slab.new known.insert-key.result)
+        known.in-Some.is known.get_mut.ensures.value in
+    let new = known.in-Some.field-0.new in
+    ap (λ it. it.new) known.fields_of-self.is
+    ∙ lent.1
+    ∙ ap (λ it. changed it known.insert-key.result new) known.insert-key.ensures.after
+    ∙ ap (λ it. changed (inserted known.fields_of-self.slab.old known.args.value) it new) known.insert-key.ensures.key
+    ∙ inserted_changed known.fields_of-self.slab.old known.args.value new
+    ∙ ap (λ it. inserted it.old new) (sym known.fields_of-self.is)
+
+-- ---- The checks
+
+pub disjoint-all_apart-before-preserved : needs.disjoint-all_apart-before-preserved-goal
+disjoint-all_apart-before-preserved known =
+    let h = known.before-2.invariant.lower in
+    record {
+      lower = (h.0, h.1, λ place other less e here.
+        let cases : (place < known.before-2.earlier) ⊎ (place ≡ known.before-2.earlier) = omega only (less, known.earlier.is) in
+        elim cases [
+          | inl before ↦ h.2 place other before e here
+          | inr last ↦
+              known.if-keys-keys.is
+                (some-injective _ _ (sym known.element-keys.is ∙ ap (λ it. get_elem? known.args.keys.now it) (sym last) ∙ e)
+                  ∙ some-injective _ _ (sym here ∙ known.element-keys-2.is))
+        ]);
+    }
+
+pub disjoint-all_apart-returns-clause-apart : needs.disjoint-all_apart-returns-clause-apart-goal
+disjoint-all_apart-returns-clause-apart known _ =
+    apart_all known.args.keys.now known.all.count (omega only (known.all-test.is, known.len.ensures.value))
+      known.all.invariant.lower.1
+
+pub disjoint-first_missing-returns-in-Vacant : needs.disjoint-first_missing-returns-in-Vacant-goal
+disjoint-first_missing-returns-in-Vacant _ known =
+    let found : get_elem? known.args.entries.now known.element-keys.value ≡ some (Vacant known.in-Vacant.field-0) =
+      grind_qf only (known.get.ensures.value, known.in-Some.is, known.in-Vacant.is) in
+    (known.all.count, known.element-keys.value, known.element-keys.is, known.all.invariant.1,
+      at_map slot known.args.entries.now known.element-keys.value found)
+
+pub disjoint-first_missing-all-preserved : needs.disjoint-first_missing-all-preserved-goal
+disjoint-first_missing-all-preserved _ known =
+    let found : get_elem? known.args.entries.now known.element-keys.value ≡ some (Occupied known.in-Occupied.field-0) =
+      grind_qf only (known.get.ensures.value, known.in-Some.is, known.in-Occupied.is) in
+    let up : suc known.all.count ≡ known.count.result = omega only known.count.is in
+    (omega only (known.count.is, known.all-test.is, known.len.ensures.value),
+      subst (AllHeld (slots known.args.entries.now) known.args.keys.now) up
+        (held_next known.args.entries.now known.args.keys.now known.all.count known.element-keys.value
+          known.element-keys.is found known.all.invariant.1))
+
+-- ---- `get_disjoint_mut`
+
+-- What `first_missing` says.
+abbrev Says : {T : Type 0} → List (threads-Entry T) → List ℕ → disjoint-Missing → Type 0
+Says entries keys Nothing = AllHeld (slots entries) keys (length keys)
+Says entries keys Empty = FirstVacant (slots entries) keys
+Says entries keys PastEnd = FirstPastEnd (slots entries) keys
+
+mod _ {T E : Type 0} (old new : List (threads-Entry T)) (keys : List ℕ) where
+  abbrev LentBy : Result (List (MutValue (threads-Entry T))) E → Type 0
+  LentBy (Ok entries) = OneOf old new keys entries × KeepOthers one_place old new keys
+  LentBy (Err _) = new ≡ old
+
+-- What the slice's method says of the keys.
+abbrev Checks : {T : Type 0} (count len : ℕ) (keys : List ℕ) → Result (List (MutValue (threads-Entry T))) ForSlice → Type 0
+Checks count len keys (Ok _) = AreDisjoint (λ index. index < len) one_place keys count
+Checks _ len keys (Err IndexOutOfBounds) = FirstIsOutside (λ index. index < len) one_place keys
+Checks _ len keys (Err OverlappingIndices) = FirstOverlaps (λ index. index < len) one_place keys
+
+cannot_fail : {T : Type 0} (count : ℕ) (entries : List (threads-Entry T)) (keys : List ℕ) (error : ForSlice)
+    → Checks {T = T} count (length entries) keys (Err error)
+    → Apart keys
+    → AllHeld (slots entries) keys (length keys)
+    → ⊥
+cannot_fail _ entries keys IndexOutOfBounds fault _ held = none_past entries keys (length entries) refl held fault
+cannot_fail _ entries keys OverlappingIndices fault apart _ = none_twice (λ index. index < length entries) keys apart fault
+
+pub disjoint-impl-Slab-T-get_disjoint_mut-map-requires : needs.disjoint-impl-Slab-T-get_disjoint_mut-map-requires-goal
+disjoint-impl-Slab-T-get_disjoint_mut-map-requires _ known earlier later item made state is steps =
+    let lent = subst (LentBy known.as_mut_slice.result.old known.borrow.new known.args.keys) known.in-Ok.is
+        known.get_disjoint_mut.ensures.lends in
+    let held = subst (Says known.as_slice.result.now known.args.keys) known.in-Nothing.is
+        known.first_missing.ensures.value in
+    record {
+      lower = opens_each known.as_mut_slice.result.old known.borrow.new known.args.keys known.in-Ok.field-0 lent.0
+          (subst (λ it. AllHeld (slots it) known.args.keys (length known.args.keys))
+            (known.as_slice.ensures.value ∙ sym known.as_mut_slice.ensures.before) held)
+          (length earlier) item
+          (ap (λ it. get_elem? it (length earlier)) is ∙ at_back earlier (item ∷ later) (length earlier) 0 omega);
+    }
+
+pub disjoint-impl-Slab-T-get_disjoint_mut-unreachable!abort-allowed :
+    needs.disjoint-impl-Slab-T-get_disjoint_mut-unreachable!abort-allowed-goal
+disjoint-impl-Slab-T-get_disjoint_mut-unreachable!abort-allowed g known _ =
+    let held = subst (Says known.as_slice.result.now known.args.keys) known.in-Nothing.is
+        known.first_missing.ensures.value in
+    absurd (cannot_fail g.N known.as_mut_slice.result.old known.args.keys known.in-Err.field-0
+      (subst (Checks g.N (length known.as_mut_slice.result.old) known.args.keys) known.in-Err.is
+        known.get_disjoint_mut.ensures.checks)
+      (known.all_apart.ensures.apart known.if-not-all_apart.is)
+      (subst (λ it. AllHeld (slots it) known.args.keys (length known.args.keys))
+        (known.as_slice.ensures.value ∙ sym known.as_mut_slice.ensures.before) held))
+
+-- What the slice gives back: the slab's invariant, and its contract.
+gave_back : {T : Type 0} {State : Type 0} (gives : State → MutValue (threads-Entry T) → MutValue T → State → Type 𝓁)
+    (opens : (state : State) (entry : MutValue (threads-Entry T)) (value : MutValue T) (after : State)
+      → gives state entry value after → Opens entry value)
+    (entries old new end result : List (threads-Entry T)) (len next : ℕ) (keys : List ℕ)
+    (lent : List (MutValue (threads-Entry T))) (values : List (MutValue T)) (state : State)
+    → old ≡ entries
+    → end ≡ result
+    → result ≡ new
+    → length new ≡ length old
+    → OneOf old new keys lent × KeepOthers one_place old new keys
+    → Steps gives state lent values
+    → Threaded (links entries) len next
+    → Threaded (links end) len next × Lends (shown entries next) (shown end next) keys values
+gave_back gives opens entries old new end result len next keys lent values state was after last size shows steps threaded =
+    subst (λ it. Threaded (links it) len next × Lends (shown entries next) (shown it next) keys values)
+      (sym (after ∙ last))
+      (subst (λ it. Threaded (links new) len next × Lends (shown it next) (shown new next) keys values) was
+        (lends_all old new len next keys values (subst (λ it. Threaded (links it) len next) (sym was) threaded)
+          (each_lent gives opens old new keys lent values state shows.0 steps) size shows.1))
+
+pub disjoint-impl-Slab-T-get_disjoint_mut-invariant_of-self : needs.disjoint-impl-Slab-T-get_disjoint_mut-invariant_of-self-goal
+disjoint-impl-Slab-T-get_disjoint_mut-invariant_of-self _ known =
+    record {
+      threaded =
+          (gave_back _ (λ _ _ _ _ it. it.lower) known.fields_of-self.entries known.as_mut_slice.result.old known.borrow.new
+            known.borrow-as_mut_slice.new known.as_mut_slice.result.new known.fields_of-self.len known.fields_of-self.next
+            known.args.keys known.in-Ok.field-0 known.map.result _ known.as_mut_slice.ensures.before
+            known.as_mut_slice.ensures.after known.end-value known.borrow.length
+            (subst (LentBy known.as_mut_slice.result.old known.borrow.new known.args.keys) known.in-Ok.is
+              known.get_disjoint_mut.ensures.lends)
+            known.map.ensures.value known.invariant_of-self.threaded).0;
+    }
+
+pub disjoint-impl-Slab-T-get_disjoint_mut-returns : needs.disjoint-impl-Slab-T-get_disjoint_mut-returns-goal
+disjoint-impl-Slab-T-get_disjoint_mut-returns _ known =
+    let back = gave_back _ (λ _ _ _ _ it. it.lower) known.fields_of-self.entries known.as_mut_slice.result.old
+        known.borrow.new known.borrow-as_mut_slice.new known.as_mut_slice.result.new known.fields_of-self.len
+        known.fields_of-self.next known.args.keys known.in-Ok.field-0 known.map.result _
+        known.as_mut_slice.ensures.before known.as_mut_slice.ensures.after known.end-value known.borrow.length
+        (subst (LentBy known.as_mut_slice.result.old known.borrow.new known.args.keys) known.in-Ok.is
+          known.get_disjoint_mut.ensures.lends)
+        known.map.ensures.value known.invariant_of-self.threaded in
+    (known.all_apart.ensures.apart known.if-not-all_apart.is,
+      subst (λ it. Lends it known.args.self.new known.args.keys known.map.result) (sym known.fields_of-self.is)
+        (subst (λ it. Lends (shown known.fields_of-self.entries known.fields_of-self.next) it known.args.keys known.map.result)
+          (sym known.end-self) back.1))
+
+-- ---- `get2_mut`
+
+mod _ {T : Type 0} (old new : Slab T) where
+  abbrev Gave : List ℕ → Result (List (MutValue T)) Fault → Type 0
+  Gave keys (Ok values) = Apart keys × Lends old new keys values
+  Gave keys (Err Fault.OverlappingIndices) = (Apart keys → ⊥) × (new ≡ old)
+  Gave keys (Err Fault.IndexOutOfBounds) = Apart keys × FirstPastEnd old.slots keys × (new ≡ old)
+  Gave keys (Err Fault.IndexVacant) = Apart keys × FirstVacant old.slots keys × (new ≡ old)
+
+  abbrev Two : (key1 key2 : ℕ) → Option (MutValue T × MutValue T) → Type 0
+  Two key1 key2 (some (one, other)) = Lends old new (key1 ∷ key2 ∷ []) (one ∷ other ∷ [])
+  Two key1 key2 none = ((get old key1 ≡ none) ⊎ (get old key2 ≡ none)) × (new ≡ old)
+
+  either : (key1 key2 place key : ℕ) → get_elem? (key1 ∷ key2 ∷ []) place ≡ some key → get old key ≡ none
+      → (get old key1 ≡ none) ⊎ (get old key2 ≡ none)
+  either _ _ zero _ is nothing = inl (ap (get old) (some-injective _ _ is) ∙ nothing)
+  either _ _ (suc zero) _ is nothing = inr (ap (get old) (some-injective _ _ is) ∙ nothing)
+  either _ _ (suc (suc _)) _ is _ = absurd (none-ne-some _ is)
+
+  missing : (key1 key2 : ℕ) (error : Fault) → error ≢ Fault.OverlappingIndices → Gave (key1 ∷ key2 ∷ []) (Err error)
+      → ((get old key1 ≡ none) ⊎ (get old key2 ≡ none)) × (new ≡ old)
+  missing _ _ Fault.OverlappingIndices other _ = absurd (other refl)
+  missing key1 key2 Fault.IndexOutOfBounds _ (_, (place, key, is, _, past), same) =
+      (either key1 key2 place key is (ap flat (get_elem?-eq-none old.slots past)), same)
+  missing key1 key2 Fault.IndexVacant _ (_, (place, key, is, _, vacant), same) =
+      (either key1 key2 place key is (ap flat vacant), same)
+
+pub disjoint-impl-Slab-T-get2_mut-returns : needs.disjoint-impl-Slab-T-get2_mut-returns-goal
+disjoint-impl-Slab-T-get2_mut-returns _ known =
+    let keys = known.args.key1 ∷ known.args.key2 ∷ [] in
+    let gave = Gave known.args.self.old known.args.self.new keys in
+    let two = Two known.args.self.old known.args.self.new known.args.key1 known.args.key2 in
+    elim known.match-get_disjoint_mut.branch [
+      | inl way ↦
+          let lent = subst gave way.in-Ok.is known.get_disjoint_mut.ensures.value in
+          let these = sym way.open.ensures.value ∙ way.take-one.ensures.value
+              ∙ ap (λ it. way.take-one.result.0 ∷ it)
+                (way.take-other.ensures.value ∙ ap (λ it. way.take-other.result.0 ∷ it) way.finish.ensures.value) in
+          subst two (sym way.value-2-is)
+            (subst (λ it. Lends known.args.self.old known.args.self.new keys it) these lent.1)
+      | inr way ↦
+          let failed = subst gave way.in-Err.is known.get_disjoint_mut.ensures.value in
+          subst two (sym way.value-2-is)
+            (missing known.args.self.old known.args.self.new known.args.key1 known.args.key2 way.in-Err.field-0
+              (λ twice. elim way.in_default.is [
+                | inl vacant ↦ absurd (grind_qf only (twice, vacant.is))
+                | inr outside ↦ absurd (grind_qf only (twice, outside.is))
+              ]) failed)
+    ]

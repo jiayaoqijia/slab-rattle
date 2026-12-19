@@ -2,20 +2,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.slab.crate.given {𝓁} as asked_for
 from Rattle.slab.crate.given {𝓁} use Slab-is_parametric-goal
+from Rattle.slab.crate.proofs.Lending use ApartUpTo
 from Rattle.slab.crate.proofs.Moves use Full, Packing, Retaining
 from Rattle.slab.crate.proofs.Threads use Rebuilt, Trimming
-from Rattle.slab.specs use Threaded, link, links, slots
+from Rattle.slab.specs use AllHeld, Threaded, link, links, slots
 from Rattle.slab.contracts {𝓁} use threads-Entry-read
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Model use Model, number, pair
 from RattleOwnership.Model use left_of, number_of, right_of, unlisted
-from native.List use length
+from native.List use get_elem?, length
 from std.List use List, [], map, ◌∷◌
-from std.Logic use Lift
+from std.Logic use Lift, ◌≢◌
+from std.Option use some
 from std.Path use refl, subst, ◌≡◌
 
 -- What an entry leads to doesn't depend on how a value is read.
@@ -79,4 +81,21 @@ threads-pack g = record {
   moves-measure = λ now. length now.entries;
   skips = λ now. Lift {0, 𝓁} (Full now.full (slots now.entries.old));
   skips-measure = λ now. length now.entries - now.full;
+}
+
+abbrev pub disjoint-all_apart : asked_for.disjoint-all_apart-given
+disjoint-all_apart = record {
+  all = λ now. Lift {0, 𝓁} (now.count ≤ length now.keys.now × ApartUpTo now.count now.keys.now);
+  all-measure = λ now. length now.keys - now.count;
+  before = λ now.
+      Lift {0, 𝓁} (now.count < length now.keys.now × ApartUpTo now.count now.keys.now
+        × ((place other : ℕ) → place < now.earlier → get_elem? now.keys.now place ≡ some other
+          → get_elem? now.keys.now now.count ≢ some other));
+  before-measure = λ now. now.count - now.earlier;
+}
+
+abbrev pub disjoint-first_missing : (g : _) → asked_for.disjoint-first_missing-given g
+disjoint-first_missing _ = record {
+  all = λ now. now.count ≤ length now.keys.now × AllHeld (slots now.entries.now) now.keys.now now.count;
+  all-measure = λ now. length now.keys - now.count;
 }

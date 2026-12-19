@@ -1,0 +1,318 @@
+-- Lending several values at once, and the key of a vacant entry.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_drop, at_set_other, at_set_same, at_take, same_elements, same_or_not
+from Rattle.core.specs.Sequences.Array use Steps
+from Rattle.core.specs.Sequences.Slice.Disjoint use
+    FirstIsOutside, FirstOverlaps, KeepOthers, Show, within
+from Rattle.slab.crate.proofs.Moves use set_twice
+from Rattle.slab.crate.proofs.Threads use get_is, get_past, is_list, made, rewritten, shown
+from Rattle.slab.specs use
+    AllHeld, Apart, Lends, Opens, Slab, Threaded, changed, changes, flat, get, inserted, is_some,
+    links, slot, slots, vacant_key
+from Rattle.slab.types use Occupied, threads-Entry
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, length, length-set, lengths, set, take
+from std.Bool use false≢true, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The positions of a key's entry, as the slice gives them.
+abbrev pub one_place : ℕ → ℕ × ℕ
+one_place index = (index, index + 1)
+
+-- ---- A vacant entry
+
+mod _ {T : Type 0} where
+  set_end : (slots : List (Option T)) (one other : Option T) → set (slots ++ [ one ]) (length slots) other ≡ slots ++ [ other ]
+  set_end [] _ _ = refl
+  set_end (_ ∷ rest) one other = is_list refl (set_end rest one other)
+
+  pub inserted_changed : (slab : Slab T) (value new : T)
+      → changed (inserted slab value) (vacant_key slab) new ≡ inserted slab new
+  inserted_changed slab value new = by_vacant slab.slots slab.vacant
+    where
+      by_vacant : (slots : List (Option T)) (vacant : List ℕ)
+          → changed (inserted (made slots vacant) value) (vacant_key (made slots vacant)) new ≡ inserted (made slots vacant) new
+      by_vacant slots [] = ap (λ it. made it []) (set_end slots (some value) (some new))
+      by_vacant slots (key ∷ rest) = ap (λ it. made it rest) (set_twice slots key (some value) (some new))
+
+-- ---- Several values
+
+-- It has a place in the list, or it is none of them.
+among : (key : ℕ) (keys : List ℕ)
+    → ((place : ℕ) × (get_elem? keys place ≡ some key)) ⊎ ((place other : ℕ) → get_elem? keys place ≡ some other → key ≢ other)
+among _ [] = inr (λ _ _ e. absurd (none-ne-some _ e))
+among key (first ∷ rest) =
+    elim (same_or_not key first) [
+      | inl same ↦ inl (zero, ap some (sym same))
+      | inr apart ↦
+          elim (among key rest) [
+            | inl found ↦ inl (suc found.0, found.1)
+            | inr none_there ↦
+                inr (elim [
+                  | zero ↦ λ other e same. apart (same ∙ sym (some-injective _ _ e))
+                  | suc place ↦ none_there place
+                ])
+          ]
+    ]
+
+mod _ {A : Type 0} where
+  within_one : (list : List A) (index : ℕ) (x : A) → within (index, index + 1) list ≡ [ x ] → get_elem? list index ≡ some x
+  within_one list index x e =
+      sym (at_take list (index + 1) index omega)
+      ∙ sym (at_drop (take (index + 1) list) index)
+      ∙ ap (λ it. get_elem? it 0) e
+
+mod _ {T : Type 0} where
+  -- Each key's entry is lent, so each has what its borrower leaves.
+  abbrev pub OneOf : (old new : List (threads-Entry T)) → List ℕ → List (MutValue (threads-Entry T)) → Type 0
+  OneOf old new = Show one_place old new
+      (λ old new element. (old ≡ [ element.old ]) × (new ≡ [ element.new ]))
+
+  -- The same entries as `KeepOthers` and `OneOf` describe, one write after another.
+  abbrev pub writes : List (threads-Entry T) → List ℕ → List (MutValue T) → List (threads-Entry T)
+  writes entries (key ∷ keys) (value ∷ values) = writes (set entries key (Occupied value.new)) keys values
+  writes entries _ _ = entries
+
+  -- What each key had, and has afterwards.
+  abbrev pub EachLent : (old new : List (threads-Entry T)) → List ℕ → List (MutValue T) → Type 0
+  EachLent _ _ [] [] = Unit {0}
+  EachLent old new (key ∷ keys) (value ∷ values) =
+      (get_elem? old key ≡ some (Occupied value.old)) × (get_elem? new key ≡ some (Occupied value.new))
+      × EachLent old new keys values
+  EachLent _ _ _ _ = ⊥
+
+  pub each_lent {ℓ} : {State : Type 0} (gives : State → MutValue (threads-Entry T) → MutValue T → State → Type ℓ)
+      → ((state : State) (entry : MutValue (threads-Entry T)) (value : MutValue T) (after : State)
+        → gives state entry value after → Opens entry value)
+      → (old new : List (threads-Entry T)) (keys : List ℕ) (entries : List (MutValue (threads-Entry T)))
+        (values : List (MutValue T)) (state : State)
+      → OneOf old new keys entries
+      → Steps gives state entries values
+      → EachLent old new keys values
+  each_lent _ _ _ _ [] [] [] _ _ _ = tt
+  each_lent gives opens old new (key ∷ keys) (entry ∷ entries) (value ∷ values) state shows steps =
+      let opened = opens state entry value steps.0 steps.1 in
+      (within_one old key entry.old shows.0.0 ∙ ap some opened.0, within_one new key entry.new shows.0.1 ∙ ap some opened.1,
+        each_lent gives opens old new keys entries values steps.0 shows.1 steps.2)
+  each_lent _ _ _ _ [] [] (_ ∷ _) _ _ steps = absurd steps.lower
+  each_lent _ _ _ _ [] (_ ∷ _) _ _ shows _ = absurd shows
+  each_lent _ _ _ _ (_ ∷ _) [] _ _ shows _ = absurd shows
+  each_lent _ _ _ _ (_ ∷ _) (_ ∷ _) [] _ _ steps = absurd steps.lower
+
+  mod _ (new : List (threads-Entry T)) (position : ℕ) where
+    -- At a position that is among the keys, the last write there is what the borrower left.
+    written_at : (old entries : List (threads-Entry T)) (keys : List ℕ) (values : List (MutValue T))
+        → EachLent old new keys values
+        → length entries ≡ length new
+        → ((place : ℕ) × (get_elem? keys place ≡ some position)) ⊎ (get_elem? new position ≡ get_elem? entries position)
+        → get_elem? new position ≡ get_elem? (writes entries keys values) position
+    written_at _ _ [] [] _ _ (inl found) = absurd (none-ne-some _ found.1)
+    written_at _ _ [] [] _ _ (inr same) = same
+    written_at _ _ [] (_ ∷ _) lent _ _ = absurd lent
+    written_at _ _ (_ ∷ _) [] lent _ _ = absurd lent
+    written_at old entries (key ∷ keys) (value ∷ values) lent size where_it =
+        written_at old (set entries key (Occupied value.new)) keys values lent.2
+          (length-set entries key (Occupied value.new) ∙ size)
+          (elim (same_or_not position key) [
+            | inl same ↦
+                inr (ap (λ it. get_elem? new it) same ∙ lent.1
+                  ∙ sym (at_set_same entries key (Occupied value.new)
+                    (subst (λ it. key < it) (sym size) (at_bound new key lent.1)))
+                  ∙ ap (λ it. get_elem? (set entries key (Occupied value.new)) it) (sym same))
+            | inr apart ↦
+                let kept = sym (at_set_other entries key position (Occupied value.new) apart) in
+                later apart kept where_it
+          ])
+      where
+        later : position ≢ key
+            → get_elem? entries position ≡ get_elem? (set entries key (Occupied value.new)) position
+            → ((place : ℕ) × (get_elem? (key ∷ keys) place ≡ some position))
+              ⊎ (get_elem? new position ≡ get_elem? entries position)
+            → ((place : ℕ) × (get_elem? keys place ≡ some position))
+              ⊎ (get_elem? new position ≡ get_elem? (set entries key (Occupied value.new)) position)
+        later apart _ (inl (zero, e)) = absurd (apart (sym (some-injective _ _ e)))
+        later _ _ (inl (suc place, e)) = inl (place, e)
+        later _ kept (inr same) = inr (same ∙ kept)
+
+  pub all_written : (old new : List (threads-Entry T)) (keys : List ℕ) (values : List (MutValue T))
+      → EachLent old new keys values
+      → length new ≡ length old
+      → KeepOthers one_place old new keys
+      → new ≡ writes old keys values
+  all_written old new keys values lent size others =
+      same_elements new (writes old keys values) λ position.
+        written_at new position old old keys values lent (sym size)
+          (elim (among position keys) [
+            | inl found ↦ inl found
+            | inr apart ↦ inr (others position λ place index e. side position index (apart place index e))
+          ])
+    where
+      side : (position index : ℕ) → position ≢ index → (position < index) ⊎ (index + 1 ≤ position)
+      side position index apart = omega only apart
+
+  -- Each key has an entry with a value.
+  abbrev pub Held : List (threads-Entry T) → List ℕ → Type 0
+  Held entries keys =
+      (place key : ℕ) → get_elem? keys place ≡ some key → (value : T) × (get_elem? entries key ≡ some (Occupied value))
+
+  held_by : (old new : List (threads-Entry T)) (keys : List ℕ) (values : List (MutValue T))
+      → EachLent old new keys values
+      → Held old keys
+  held_by _ _ [] _ _ _ _ e = absurd (none-ne-some _ e)
+  held_by _ _ (_ ∷ _) [] lent _ _ _ = absurd lent
+  held_by old _ (_ ∷ _) (value ∷ _) lent zero key e =
+      (value.old, ap (λ it. get_elem? old it) (sym (some-injective _ _ e)) ∙ lent.0)
+  held_by old new (_ ∷ keys) (_ ∷ values) lent (suc place) key e = held_by old new keys values lent.2 place key e
+
+  still_held : (entries : List (threads-Entry T)) (key : ℕ) (value : T) (keys : List ℕ)
+      → key < length entries
+      → Held entries keys
+      → Held (set entries key (Occupied value)) keys
+  still_held entries key value keys inside held place other e =
+      elim (same_or_not other key) [
+        | inl same ↦
+            (value, ap (λ it. get_elem? (set entries key (Occupied value)) it) same
+              ∙ at_set_same entries key (Occupied value) inside)
+        | inr apart ↦
+            let found = held place other e in
+            (found.0, at_set_other entries key other (Occupied value) apart ∙ found.1)
+      ]
+
+  pub writes_kept : (entries : List (threads-Entry T)) (len next : ℕ) (keys : List ℕ) (values : List (MutValue T))
+      → Threaded (links entries) len next
+      → Held entries keys
+      → Threaded (links (writes entries keys values)) len next
+        × (shown (writes entries keys values) next ≡ changes (shown entries next) keys values)
+  writes_kept _ _ _ [] _ threaded _ = (threaded, refl)
+  writes_kept _ _ _ (_ ∷ _) [] threaded _ = (threaded, refl)
+  writes_kept entries len next (key ∷ keys) (value ∷ values) threaded held =
+      let found = held zero key refl in
+      let one = rewritten entries len next threaded key found.0 value.new found.1 in
+      let rest = writes_kept (set entries key (Occupied value.new)) len next keys values one.0
+          (still_held entries key value.new keys (at_bound entries key found.1) (λ place. held (suc place))) in
+      (rest.0, rest.1 ∙ ap (λ it. changes it keys values) one.1)
+
+  first_values : (old new : List (threads-Entry T)) (next : ℕ) (keys : List ℕ) (values : List (MutValue T))
+      → EachLent old new keys values
+      → map (get (shown old next)) keys ≡ map (λ it. some it.old) values
+  first_values _ _ _ [] [] _ = refl
+  first_values _ _ _ [] (_ ∷ _) lent = absurd lent
+  first_values _ _ _ (_ ∷ _) [] lent = absurd lent
+  first_values old new next (key ∷ keys) (_ ∷ values) lent =
+      is_list (get_is old next key lent.0) (first_values old new next keys values lent.2)
+
+  -- What `get_disjoint_mut` promises, from what the slice and `value_of` do.
+  pub lends_all : (old new : List (threads-Entry T)) (len next : ℕ) (keys : List ℕ) (values : List (MutValue T))
+      → Threaded (links old) len next
+      → EachLent old new keys values
+      → length new ≡ length old
+      → KeepOthers one_place old new keys
+      → Threaded (links new) len next × Lends (shown old next) (shown new next) keys values
+  lends_all old new len next keys values threaded lent size others =
+      let these = all_written old new keys values lent size others in
+      let kept = writes_kept old len next keys values threaded (held_by old new keys values lent) in
+      (subst (λ it. Threaded (links it) len next) (sym these) kept.0,
+        (first_values old new next keys values lent, ap (λ it. shown it next) these ∙ kept.1))
+
+-- ---- Checking the keys
+
+-- The first `count` keys are different from each other.
+abbrev pub ApartUpTo : (count : ℕ) (keys : List ℕ) → Type 0
+ApartUpTo count keys =
+    (one other key : ℕ) → one < count → other < count
+    → get_elem? keys one ≡ some key → get_elem? keys other ≡ some key → one ≡ other
+
+pub apart_next : (count : ℕ) (keys : List ℕ) (here : ℕ)
+    → get_elem? keys count ≡ some here
+    → ApartUpTo count keys
+    → ((place other : ℕ) → place < count → get_elem? keys place ≡ some other → other ≢ here)
+    → ApartUpTo (suc count) keys
+apart_next count keys here is before new one other key under below e f =
+    elim (same_or_not one count) [
+      | inl last ↦
+          elim (same_or_not other count) [
+            | inl too ↦ last ∙ sym too
+            | inr less ↦
+                absurd (new other key (omega only (below, less)) f
+                  (some-injective _ _ (sym e ∙ ap (λ it. get_elem? keys it) last ∙ is)))
+          ]
+      | inr less ↦
+          elim (same_or_not other count) [
+            | inl last ↦
+                absurd (new one key (omega only (under, less)) e
+                  (some-injective _ _ (sym f ∙ ap (λ it. get_elem? keys it) last ∙ is)))
+            | inr also ↦ before one other key (omega only (under, less)) (omega only (below, also)) e f
+          ]
+    ]
+
+pub apart_all : (keys : List ℕ) (count : ℕ) → length keys ≤ count → ApartUpTo count keys → Apart keys
+apart_all keys count all before one other key e f =
+    before one other key (omega only (at_bound keys one e, all)) (omega only (at_bound keys other f, all)) e f
+
+mod _ {T : Type 0} where
+  pub held_next : (entries : List (threads-Entry T)) (keys : List ℕ) (count here : ℕ) {value : T}
+      → get_elem? keys count ≡ some here
+      → get_elem? entries here ≡ some (Occupied value)
+      → AllHeld (slots entries) keys count
+      → AllHeld (slots entries) keys (suc count)
+  held_next entries keys count here is holds before place key less e =
+      elim (same_or_not place count) [
+        | inl last ↦
+            let same : key ≡ here = some-injective _ _ (sym e ∙ ap (λ it. get_elem? keys it) last ∙ is) in
+            ap (λ it. is_some (flat (get_elem? (slots entries) it))) same
+            ∙ ap (λ it. is_some it) (get_is entries 0 here holds)
+        | inr other ↦ before place key (omega only (less, other)) e
+      ]
+
+  -- Every entry that the slice lends has a value, so `value_of` can open it.
+  pub opens_each : (old new : List (threads-Entry T)) (keys : List ℕ) (entries : List (MutValue (threads-Entry T)))
+      → OneOf old new keys entries
+      → AllHeld (slots old) keys (length keys)
+      → (place : ℕ) (entry : MutValue (threads-Entry T))
+      → get_elem? entries place ≡ some entry
+      → is_some (slot entry.old) ≡ true
+  opens_each _ _ [] [] _ _ _ _ e = absurd (none-ne-some _ e)
+  opens_each _ _ [] (_ ∷ _) shows _ _ _ _ = absurd shows
+  opens_each _ _ (_ ∷ _) [] shows _ _ _ _ = absurd shows
+  opens_each old _ (key ∷ keys) (first ∷ _) shows held zero entry e =
+      ap (λ (it : MutValue (threads-Entry T)). is_some (slot it.old)) (sym (some-injective _ _ e))
+      ∙ ap is_some (sym (get_is old 0 key (within_one old key first.old shows.0.0)))
+      ∙ held zero key (grind only lengths) refl
+  opens_each old new (_ ∷ keys) (_ ∷ entries) shows held (suc place) entry e =
+      opens_each old new keys entries shows.1
+        (λ place key less. held (suc place) key (grind only (less, lengths))) place entry e
+
+-- ---- What the slice says of the keys
+
+pub held_inside : {T : Type 0} (entries : List (threads-Entry T)) (key : ℕ)
+    → is_some (flat (get_elem? (slots entries) key)) ≡ true
+    → key < length entries
+held_inside entries key has =
+    let cases : (key < length entries) ⊎ (length entries ≤ key) = omega in
+    elim cases [
+      | inl inside ↦ inside
+      | inr past ↦
+          absurd (false≢true (sym (ap (λ it. is_some it) (get_past entries 0 key past)) ∙ has))
+    ]
+
+-- A key past the end can't be among those that all have values.
+pub none_past : {T : Type 0} (entries : List (threads-Entry T)) (keys : List ℕ) (len : ℕ)
+    → length entries ≡ len
+    → AllHeld (slots entries) keys (length keys)
+    → FirstIsOutside (λ index. index < len) one_place keys
+    → ⊥
+none_past entries keys len size held (place, key, found, _, outside) =
+    let has = held place key (at_bound keys place found) found in
+    let within_it = held_inside entries key has in
+    outside (subst (λ it. key < it) size within_it)
+
+pub none_twice : (fits : ℕ → Type 0) (keys : List ℕ) → Apart keys → FirstOverlaps fits one_place keys → ⊥
+none_twice _ keys apart (place, key, found, _, _, (earlier, other, less, also, overlap)) =
+    let same : other ≡ key = omega only overlap in
+    let equal = apart earlier place key (also ∙ ap some same) found in
+    absurd (omega only (equal, less))

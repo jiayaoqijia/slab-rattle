@@ -1,0 +1,48 @@
+//! A vacant key that is yet to get its value.
+
+use crate::Slab;
+use std::marker::Model;
+
+/// A contract sees the slab, as it is and as it ends.
+#[derive(Drop)]
+pub struct VacantEntry<'a, T> {
+    slab: &'a mut Slab<T>,
+}
+
+impl<'a, T> Model for VacantEntry<'a, T> {
+    ghost Value = { specs.SlabMut T };
+    ghost VacantEntry = { λ slab. slab };
+}
+
+impl<T> Slab<T> {
+    /// For a value that holds its own key.
+    #[inline]
+    pub fn vacant_entry(&mut self) -> VacantEntry<'_, T>
+        ensures { result ≡ self }
+    {
+        VacantEntry { slab: self }
+    }
+}
+
+impl<'a, T> VacantEntry<'a, T> {
+    /// The key that the value will have.
+    #[inline]
+    pub fn key(&self) -> usize
+        ensures { result ≡ specs.vacant_key self.now.old }
+    {
+        self.slab.vacant_key()
+    }
+
+    #[inline]
+    pub fn insert(self, value: T) -> &'a mut T
+        ensures value { result.old ≡ value }
+        ensures after { self.new ≡ specs.inserted self.old result.new }
+    {
+        let VacantEntry { slab } = self;
+        let key = slab.insert(value);
+        match slab.get_mut(key) {
+            Some(value) => value,
+            None => unreachable!(),
+        }
+    }
+}

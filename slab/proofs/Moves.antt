@@ -5,15 +5,16 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_bound, at_front, at_set_other, at_set_same, drop_at, has_some, same_or_not
 from Rattle.core.specs.Sequences.Slice use Gets, HasAt
 from Rattle.slab.crate.proofs.Threads use
-    all_counted, at_map, from_map, is_list, occupied_one, occupied_put, occupied_vacant, popped
+    all_counted, at_map, is_list, occupied_one, occupied_put, occupied_vacant, popped
 from Rattle.slab.specs use
-    Packs, Retains, Slab, changed, drops, flat, full, get, has, is_some, link, links, moves, occupied, removed,
-    slot, slots, stops, vacant_from
+    Packs, Retains, Slab, changed, drops, flat, full, get, has, is_some, link, links, moves,
+    occupied, removed, slot, slots, stops, vacant_from
 from Rattle.slab.types use Occupied, Vacant, threads-Entry
 from RattleOwnership.References use MutValue, RefValue
-from native.List use drop, get_elem?, get_elem?-eq-none, length, length-map, length-set, lengths, map-set, set, take
+from native.List use
+    drop, get_elem?, get_elem?-eq-none, length, length-map, length-set, lengths, map-set, set, take
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
+from std.List use List, [], map-append, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -21,7 +22,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- ---- Keeping some values
 
 mod _ {A : Type 0} where
-  set_twice : (list : List A) (i : ℕ) (x y : A) → set (set list i x) i y ≡ set list i y
+  pub set_twice : (list : List A) (i : ℕ) (x y : A) → set (set list i x) i y ≡ set list i y
   set_twice [] _ _ _ = refl
   set_twice (_ ∷ _) zero _ _ = refl
   set_twice (_ ∷ rest) (suc i) x y = is_list refl (set_twice rest i x y)
