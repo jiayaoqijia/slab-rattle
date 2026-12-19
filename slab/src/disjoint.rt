@@ -13,6 +13,7 @@ pub enum GetDisjointMutError {
 impl<T> Slab<T> {
     /// It fails if two keys are the same, and else at the first key that has no value. The time is in
     /// proportion to the square of `N`.
+    #[inline]
     pub fn get_disjoint_mut<const N: usize>(&mut self, keys: [usize; N]) -> Result<[&mut T; N], GetDisjointMutError>
         ensures {
             elim result [
@@ -40,6 +41,7 @@ impl<T> Slab<T> {
     }
 
     /// It panics if the keys are the same.
+    #[inline]
     #[track_caller]
     pub fn get2_mut(&mut self, key1: usize, key2: usize) -> Option<(&mut T, &mut T)>
         ensures {
@@ -65,6 +67,7 @@ enum Missing {
     PastEnd,
 }
 
+#[inline]
 fn all_apart(keys: &[usize]) -> bool
     ensures apart { result ≡ true → specs.Apart keys.now }
     ensures twice { result ≡ false → specs.Apart keys.now → ⊥ }
@@ -84,6 +87,7 @@ fn all_apart(keys: &[usize]) -> bool
 }
 
 /// Why the first key that has no value has none.
+#[inline]
 fn first_missing<T>(entries: &[Entry<T>], keys: &[usize]) -> Missing
     ensures {
         elim result [
@@ -104,6 +108,7 @@ fn first_missing<T>(entries: &[Entry<T>], keys: &[usize]) -> Missing
     Missing::Nothing
 }
 
+#[inline]
 fn value_of<'a, T>(entry: &'a mut Entry<T>) -> &'a mut T
     requires { specs.is_some (specs.slot entry.old) ≡ true }
     ensures { specs.Opens entry result }
