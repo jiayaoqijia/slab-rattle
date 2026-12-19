@@ -5,10 +5,12 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.slab.crate.given {𝓁} as asked_for
 from Rattle.slab.crate.given {𝓁} use Slab-is_parametric-goal
+from Rattle.alloc.contracts use vec-into_iter-IntoIter-read-Hidden
+from Rattle.slab.crate.proofs.Iterating use Left
 from Rattle.slab.crate.proofs.Lending use ApartUpTo
 from Rattle.slab.crate.proofs.Moves use Full, Packing, Retaining
 from Rattle.slab.crate.proofs.Threads use Rebuilt, Trimming
-from Rattle.slab.specs use AllHeld, Threaded, link, links, slots
+from Rattle.slab.specs use AllHeld, Threaded, link, links, pairs_from, slots
 from Rattle.slab.contracts {𝓁} use threads-Entry-read
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
 from RattleOwnership.Ends use Ends
@@ -98,4 +100,42 @@ abbrev pub disjoint-first_missing : (g : _) → asked_for.disjoint-first_missing
 disjoint-first_missing _ = record {
   all = λ now. now.count ≤ length now.keys.now × AllHeld (slots now.entries.now) now.keys.now now.count;
   all-measure = λ now. length now.keys - now.count;
+}
+
+-- The entries that were passed had no values, so the pairs that are left are still the same.
+abbrev pub iter-impl-Iterator-for-Iter-a-T-next : (g : _) → asked_for.iter-impl-Iterator-for-Iter-a-T-next-given g
+iter-impl-Iterator-for-Iter-a-T-next _ = record {
+  skips = λ now.
+      Left now.fields_of-self.entries now.fields_of-self.first now.fields_of-self.past now.fields_of-self.left
+        (pairs_from now.fields_of-self-initial.first (slots now.fields_of-self-initial.entries));
+  skips-measure = λ now. now.fields_of-self.past - now.fields_of-self.first;
+}
+
+abbrev pub iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back :
+    (g : _) → asked_for.iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-given g
+iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back _ = record {
+  skips = λ now.
+      Left now.fields_of-self.entries now.fields_of-self.first now.fields_of-self.past now.fields_of-self.left
+        (pairs_from now.fields_of-self-initial.first (slots now.fields_of-self-initial.entries));
+  skips-measure = λ now. now.fields_of-self.past - now.fields_of-self.first;
+}
+
+abbrev pub iter-impl-Iterator-for-IntoIter-T-next :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → (g : _) → asked_for.iter-impl-Iterator-for-IntoIter-T-next-given g
+iter-impl-Iterator-for-IntoIter-T-next _ = record {
+  skips = λ now.
+      Left now.fields_of-self.entries now.fields_of-self.first now.fields_of-self.past now.fields_of-self.left
+        (pairs_from now.fields_of-self-initial.first (slots now.fields_of-self-initial.entries));
+  skips-measure = λ now. now.fields_of-self.past - now.fields_of-self.first;
+}
+
+abbrev pub iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → (g : _) → asked_for.iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-given g
+iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back _ = record {
+  skips = λ now.
+      Left now.fields_of-self.entries now.fields_of-self.first now.fields_of-self.past now.fields_of-self.left
+        (pairs_from now.fields_of-self-initial.first (slots now.fields_of-self-initial.entries));
+  skips-measure = λ now. now.fields_of-self.past - now.fields_of-self.first;
 }

@@ -1,0 +1,140 @@
+-- What the iterators give.
+from RattleGenerated.Prelude use ThisTarget
+mod Iterators {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.alloc.contracts use vec-into_iter-IntoIter-read-Hidden
+from Rattle.core.specs.Traits.Iterator use YieldsLast, YieldsLastRef
+use Rattle.slab.crate.needs {𝓁} as needs
+from Rattle.slab.crate.proofs.Iterating use Left, back_gives, back_left, back_rest, back_vacant
+from Rattle.slab.crate.proofs.Threads use count_is
+from Rattle.slab.specs use pairs_from, slots
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from native.List use length, length-map
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub iter-impl-Slab-T-iter-invariant_of-result : needs.iter-impl-Slab-T-iter-invariant_of-result-goal
+iter-impl-Slab-T-iter-invariant_of-result _ known =
+    let entries = known.fields_of-self.entries in
+    let these = known.iter.ensures.value ∙ known.as_slice-entries.ensures.value in
+    record {
+      keys = omega only (ap length known.iter.ensures.value, known.len.ensures.value);
+      counted = known.invariant_of-self.threaded.0 ∙ sym (count_is 0 entries)
+          ∙ ap (λ it. length (pairs_from 0 (slots it))) (sym these);
+    }
+
+pub iter-impl-IntoIterator-for-Slab-T-into_iter-invariant_of-result :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.iter-impl-IntoIterator-for-Slab-T-into_iter-invariant_of-result-goal
+iter-impl-IntoIterator-for-Slab-T-into_iter-invariant_of-result _ known =
+    record {
+      keys = omega only (ap length known.into_iter.ensures.value, known.len-past.ensures.value);
+      counted = known.invariant_of-self.threaded.0 ∙ sym (count_is 0 known.fields_of-self.entries)
+          ∙ ap (λ it. length (pairs_from 0 (slots it))) (sym known.into_iter.ensures.value);
+    }
+
+pub iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-overflow_sub-left :
+    needs.iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-overflow_sub-left-goal
+iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-overflow_sub-left _ known =
+    back_left known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLastRef known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is
+
+pub iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-invariant_of-self :
+    needs.iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-invariant_of-self-goal
+iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-invariant_of-self _ known =
+    let rest = back_rest known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLastRef known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is in
+    record { keys = rest.0; counted = rest.2 }
+
+pub iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-returns-in-Occupied :
+    needs.iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-returns-in-Occupied-goal
+iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-returns-in-Occupied _ known =
+    record {
+      lower = back_gives known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLastRef known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is
+          known.args.self.old known.args.self.new known.fields_of-self.is known.end-self;
+    }
+
+pub iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-skips-preserved :
+    needs.iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-skips-preserved-goal
+iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-skips-preserved _ known =
+    subst (λ past. Left known.borrow-next_back.new known.fields_of-self.first past known.fields_of-self.left
+        (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries))) (sym known.key.is)
+      (back_vacant known.fields_of-self.first known.skips.self-past known.fields_of-self.left
+        (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+        known.in-Vacant.field-0 known.borrow-next_back.new
+        (subst (λ it. YieldsLastRef known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Vacant.is)
+        known.skips.invariant)
+
+pub iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-overflow_sub-left :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-overflow_sub-left-goal
+iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-overflow_sub-left _ known =
+    back_left known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLast known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is
+
+pub iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-invariant_of-self :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-invariant_of-self-goal
+iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-invariant_of-self _ known =
+    let rest = back_rest known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLast known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is in
+    record { keys = rest.0; counted = rest.2 }
+
+pub iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-returns-in-Occupied :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-returns-in-Occupied-goal
+iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-returns-in-Occupied _ known =
+    record {
+      lower = back_gives known.fields_of-self.first known.skips.self-past known.fields_of-self.left known.key.result
+      (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+      known.borrow-next_back.new known.in-Occupied.field-0
+      (subst (λ it. YieldsLast known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Occupied.is)
+      known.skips.invariant known.key.is
+          known.args.self.old known.args.self.new known.fields_of-self.is known.end-self;
+    }
+
+pub iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-skips-preserved :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-skips-preserved-goal
+iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-skips-preserved _ known =
+    subst (λ past. Left known.borrow-next_back.new known.fields_of-self.first past known.fields_of-self.left
+        (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries))) (sym known.key.is)
+      (back_vacant known.fields_of-self.first known.skips.self-past known.fields_of-self.left
+        (pairs_from known.fields_of-self.first (slots known.fields_of-self.entries)) known.skips.self-entries
+        known.in-Vacant.field-0 known.borrow-next_back.new
+        (subst (λ it. YieldsLast known.skips.self-entries it known.borrow-next_back.new) known.in-Some.is
+          known.next_back.ensures.value.lower
+        ∙ ap (λ it. known.borrow-next_back.new ++ [ it ]) known.in-Vacant.is)
+        known.skips.invariant)

@@ -1,0 +1,202 @@
+//! The keys and their values, in the order of the keys.
+
+use crate::Slab;
+use crate::threads::Entry;
+use std::iter::FusedIterator;
+use std::marker::Model;
+use std::slice;
+use std::vec;
+
+/// A contract sees the pairs that are left.
+pub struct Iter<'a, T> {
+    entries: slice::Iter<'a, Entry<T>>,
+    /// The keys of the entries that are left are from `first` up to `past`.
+    first: usize,
+    past: usize,
+    /// How many of them have values.
+    left: usize,
+
+    ghost keys: { first + length entries ≡ past },
+    ghost counted: { left ≡ length (specs.pairs_from first (specs.slots entries)) },
+}
+
+impl<'a, T> Model for Iter<'a, T> {
+    ghost Value = { List (ℕ × T) };
+    ghost Iter = { λ entries first past left. specs.pairs_from first (specs.slots entries) };
+}
+
+impl<'a, T> Iterator for Iter<'a, T> {
+    type Item = (usize, &'a T);
+
+    ghost next_gives = { specs.iter.Lifted (specs.iter.YieldsFirstBy specs.seen) };
+    ghost remaining = { specs.remaining.from_first specs.seen };
+
+    #[inline]
+    fn next(&mut self) -> Option<(usize, &'a T)> {
+        'skips: while let Some(entry) = self.entries.next() {
+            let key = self.first;
+            self.first = key + 1;
+            if let Entry::Occupied(value) = entry {
+                self.left -= 1;
+                return Some((key, value));
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.left, Some(self.left))
+    }
+}
+
+impl<'a, T> DoubleEndedIterator for Iter<'a, T> {
+    ghost next_back_gives = { specs.iter.Lifted (specs.iter.YieldsLastBy specs.seen) };
+    ghost remaining_back = { specs.remaining.from_last specs.seen };
+
+    #[inline]
+    fn next_back(&mut self) -> Option<(usize, &'a T)> {
+        'skips: while let Some(entry) = self.entries.next_back() {
+            let key = self.past - 1;
+            self.past = key;
+            if let Entry::Occupied(value) = entry {
+                self.left -= 1;
+                return Some((key, value));
+            }
+        }
+        None
+    }
+}
+
+impl<'a, T> ExactSizeIterator for Iter<'a, T> {
+    ghost len_gives = { λ it len. len ≡ length it };
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.left
+    }
+}
+
+impl<'a, T> FusedIterator for Iter<'a, T> {}
+
+impl<'a, T> Clone for Iter<'a, T> {
+    ghost is_clone = { specs.clone.Equal };
+
+    #[inline]
+    fn clone(&self) -> Iter<'a, T> {
+        Iter { entries: self.entries.clone(), first: self.first, past: self.past, left: self.left }
+    }
+}
+
+/// A contract sees the pairs that are left.
+#[derive(Drop)]
+pub struct IntoIter<T> {
+    entries: vec::IntoIter<Entry<T>>,
+    first: usize,
+    past: usize,
+    left: usize,
+
+    ghost keys: { first + length entries ≡ past },
+    ghost counted: { left ≡ length (specs.pairs_from first (specs.slots entries)) },
+}
+
+impl<T> Model for IntoIter<T> {
+    ghost Value = { List (ℕ × T) };
+    ghost IntoIter = { λ entries first past left. specs.pairs_from first (specs.slots entries) };
+}
+
+impl<T> Iterator for IntoIter<T> {
+    type Item = (usize, T);
+
+    ghost next_gives = { specs.iter.Lifted specs.iter.YieldsFirst };
+    ghost remaining = { specs.remaining.from_first λ it. it };
+
+    #[inline]
+    fn next(&mut self) -> Option<(usize, T)> {
+        'skips: while let Some(entry) = self.entries.next() {
+            let key = self.first;
+            self.first = key + 1;
+            match entry {
+                Entry::Occupied(value) => {
+                    self.left -= 1;
+                    return Some((key, value));
+                }
+                Entry::Vacant(_) => {}
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.left, Some(self.left))
+    }
+}
+
+impl<T> DoubleEndedIterator for IntoIter<T> {
+    ghost next_back_gives = { specs.iter.Lifted specs.iter.YieldsLast };
+    ghost remaining_back = { specs.remaining.from_last λ it. it };
+
+    #[inline]
+    fn next_back(&mut self) -> Option<(usize, T)> {
+        'skips: while let Some(entry) = self.entries.next_back() {
+            let key = self.past - 1;
+            self.past = key;
+            match entry {
+                Entry::Occupied(value) => {
+                    self.left -= 1;
+                    return Some((key, value));
+                }
+                Entry::Vacant(_) => {}
+            }
+        }
+        None
+    }
+}
+
+impl<T> ExactSizeIterator for IntoIter<T> {
+    ghost len_gives = { λ it len. len ≡ length it };
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.left
+    }
+}
+
+impl<T> FusedIterator for IntoIter<T> {}
+
+impl<T> Slab<T> {
+    #[inline]
+    pub fn iter(&self) -> Iter<'_, T>
+        ensures { result ≡ specs.pairs self.now }
+    {
+        let entries = self.entries.as_slice();
+        Iter { entries: entries.iter(), first: 0, past: entries.len(), left: self.len }
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Slab<T> {
+    type Item = (usize, &'a T);
+    type IntoIter = Iter<'a, T>;
+
+    ghost into_iter_gives = { λ it made. made ≡ specs.pairs it.now };
+
+    #[inline]
+    fn into_iter(self) -> Iter<'a, T> {
+        self.iter()
+    }
+}
+
+impl<T: Drop> IntoIterator for Slab<T> {
+    type Item = (usize, T);
+    type IntoIter = IntoIter<T>;
+
+    ghost into_iter_gives = { λ it made. made ≡ specs.pairs it };
+
+    #[inline]
+    fn into_iter(self) -> IntoIter<T> {
+        let past = self.entries.len();
+        let left = self.len;
+        IntoIter { entries: self.entries.into_iter(), first: 0, past, left }
+    }
+}

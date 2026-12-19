@@ -4,6 +4,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Basics
 pub mod Closures
 pub mod Disjoint
+pub mod Iterating
+pub mod Iterators
 pub mod Lending
 pub mod Moves
 pub mod Shrinking
@@ -69,6 +71,17 @@ pub from Rattle.slab.crate.proofs.Disjoint use
     disjoint-impl-Slab-T-get_disjoint_mut-unreachable!abort-allowed,
     vacant-impl-VacantEntry-a-T-insert-returns-clause-after,
     vacant-impl-VacantEntry-a-T-insert-unreachable!abort-allowed
+pub from Rattle.slab.crate.proofs.Iterators use
+    iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-invariant_of-self,
+    iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-overflow_sub-left,
+    iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-returns-in-Occupied,
+    iter-impl-DoubleEndedIterator-for-IntoIter-T-next_back-skips-preserved,
+    iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-invariant_of-self,
+    iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-overflow_sub-left,
+    iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-returns-in-Occupied,
+    iter-impl-DoubleEndedIterator-for-Iter-a-T-next_back-skips-preserved,
+    iter-impl-IntoIterator-for-Slab-T-into_iter-invariant_of-result,
+    iter-impl-Slab-T-iter-invariant_of-result
 pub from Rattle.slab.crate.proofs.Shrinking use
     impl-Slab-T-shrink_to_fit-invariant_of-self,
     impl-Slab-T-shrink_to_fit-returns,

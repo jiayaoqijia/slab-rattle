@@ -1,0 +1,107 @@
+-- What is left of an iterator over the entries.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.slab.specs use pairs_from, slot, slots
+from Rattle.slab.types use Occupied, Vacant, threads-Entry
+from native.List use length, length-map, lengths
+from std.List use List, [], append-nil, map, map-append, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  -- The entries from key `first` up to `past` have `left` values, and these are the pairs.
+  abbrev pub Left : List (threads-Entry T) → (first past left : ℕ) → List (ℕ × T) → Type 0
+  Left entries first past left pairs =
+      (first + length entries ≡ past) × (pairs_from first (slots entries) ≡ pairs) × (left ≡ length pairs)
+
+  pairs_end : (key : ℕ) (slots : List (Option T)) (last : Option T)
+      → pairs_from key (slots ++ [ last ]) ≡ pairs_from key slots ++ pairs_from (key + length slots) [ last ]
+  pairs_end key [] last = ap (λ it. pairs_from it [ last ]) omega
+  pairs_end key (some value ∷ rest) last =
+      ap (λ it. (key, value) ∷ it)
+        (pairs_end (suc key) rest last ∙ ap (λ it. pairs_from (suc key) rest ++ pairs_from it [ last ]) omega)
+  pairs_end key (none ∷ rest) last =
+      pairs_end (suc key) rest last ∙ ap (λ it. pairs_from (suc key) rest ++ pairs_from it [ last ]) omega
+
+  mod _ (first past left : ℕ) (pairs : List (ℕ × T)) where
+    -- The next entry has a value.
+    pub front_value : (entries : List (threads-Entry T)) (value : T) (rest : List (threads-Entry T))
+        → entries ≡ Occupied value ∷ rest
+        → Left entries first past left pairs
+        → (pairs ≡ (first, value) ∷ pairs_from (first + 1) (slots rest)) × 1 ≤ left
+          × Left rest (first + 1) past (left - 1) (pairs_from (first + 1) (slots rest))
+    front_value entries value rest is it =
+        let up : suc first ≡ first + 1 = omega in
+        let whole = sym it.1 ∙ ap (λ these. pairs_from first (slots these)) is
+            ∙ ap (λ next. (first, value) ∷ pairs_from next (slots rest)) up in
+        let long = it.2 ∙ ap length whole in
+        (whole, omega only long, (omega only (it.0, ap length is), refl, omega only long))
+
+    pub front_vacant : (entries : List (threads-Entry T)) (next : ℕ) (rest : List (threads-Entry T))
+        → entries ≡ Vacant next ∷ rest
+        → Left entries first past left pairs
+        → Left rest (first + 1) past left pairs
+    front_vacant entries next rest is it =
+        let up : suc first ≡ first + 1 = omega in
+        (omega only (it.0, ap length is),
+          ap (λ key. pairs_from key (slots rest)) (sym up) ∙ sym (ap (λ these. pairs_from first (slots these)) is) ∙ it.1,
+          it.2)
+
+    pub front_end : (entries : List (threads-Entry T)) → entries ≡ [] → Left entries first past left pairs → pairs ≡ []
+    front_end entries is it = sym it.1 ∙ ap (λ these. pairs_from first (slots these)) is
+
+    -- The same at the other end.
+    last_one : (entries : List (threads-Entry T)) (last : threads-Entry T) (rest : List (threads-Entry T))
+        → entries ≡ rest ++ [ last ]
+        → Left entries first past left pairs
+        → (pairs ≡ pairs_from first (slots rest) ++ pairs_from (past - 1) [ slot last ])
+          × 1 ≤ past × (first + length rest ≡ past - 1)
+    last_one entries last rest is it =
+        let sum : length entries ≡ length rest + 1 = ap length is ∙ grind only lengths in
+        let place : first + length (slots rest) ≡ past - 1 = omega only (it.0, sum, length-map rest slot) in
+        (sym it.1 ∙ ap (λ these. pairs_from first (slots these)) is ∙ ap (pairs_from first) (map-append slot rest [ last ])
+            ∙ pairs_end first (slots rest) (slot last)
+            ∙ ap (λ key. pairs_from first (slots rest) ++ pairs_from key [ slot last ]) place,
+          omega only (it.0, sum), omega only (it.0, sum))
+
+    pub back_value : (entries : List (threads-Entry T)) (value : T) (rest : List (threads-Entry T))
+        → entries ≡ rest ++ [ Occupied value ]
+        → Left entries first past left pairs
+        → (pairs ≡ pairs_from first (slots rest) ++ [ (past - 1, value) ]) × 1 ≤ left
+          × Left rest first (past - 1) (left - 1) (pairs_from first (slots rest))
+    back_value entries value rest is it =
+        let last = last_one entries (Occupied value) rest is it in
+        let long : left ≡ length (pairs_from first (slots rest)) + 1 = it.2 ∙ ap length last.0 ∙ grind only lengths in
+        (last.0, omega only long, (last.2, refl, omega only long))
+
+    pub back_vacant : (entries : List (threads-Entry T)) (next : ℕ) (rest : List (threads-Entry T))
+        → entries ≡ rest ++ [ Vacant next ]
+        → Left entries first past left pairs
+        → Left rest first (past - 1) left pairs
+    back_vacant entries next rest is it =
+        let last = last_one entries (Vacant next) rest is it in
+        (last.2, sym (append-nil (pairs_from first (slots rest))) ∙ sym last.0, it.2)
+
+    -- There is an entry, so the last key isn't 0.
+    pub some_past : (entries : List (threads-Entry T)) (last : threads-Entry T) (rest : List (threads-Entry T))
+        → entries ≡ rest ++ [ last ]
+        → Left entries first past left pairs
+        → 1 ≤ past
+    some_past entries last rest is it = (last_one entries last rest is it).1
+
+  -- For the answers: `key` is the last key, and the iterator showed `old` before and shows `new` after.
+  mod _ (first past left key : ℕ) (pairs : List (ℕ × T)) (entries rest : List (threads-Entry T)) (value : T)
+      (is : entries ≡ rest ++ [ Occupied value ]) (it : Left entries first past left pairs) (last : key ≡ past - 1) where
+    pub back_left : 1 ≤ left
+    back_left = (back_value first past left pairs entries value rest is it).1
+
+    pub back_rest : Left rest first key (left - 1) (pairs_from first (slots rest))
+    back_rest =
+        subst (λ past. Left rest first past (left - 1) (pairs_from first (slots rest))) (sym last)
+          (back_value first past left pairs entries value rest is it).2
+
+    pub back_gives : (old new : List (ℕ × T)) → old ≡ pairs → new ≡ pairs_from first (slots rest) → old ≡ new ++ [ (key, value) ]
+    back_gives old new before after =
+        before ∙ (back_value first past left pairs entries value rest is it).0
+        ∙ ap (λ key. pairs_from first (slots rest) ++ [ (key, value) ]) (sym last)
+        ∙ ap (λ these. these ++ [ (key, value) ]) (sym after)

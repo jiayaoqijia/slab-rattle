@@ -7,10 +7,13 @@
 #![total]
 
 mod disjoint;
+mod index;
+mod iter;
 mod threads;
 mod vacant;
 
 pub use disjoint::GetDisjointMutError;
+pub use iter::{IntoIter, Iter};
 pub use vacant::VacantEntry;
 
 use std::marker::{Model, Unconditional};

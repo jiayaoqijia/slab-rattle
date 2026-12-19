@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.slab.types use threads-Entry, Occupied, Vacant
-from RattleOwnership.References use MutValue
+from RattleOwnership.References use MutValue, RefValue
 from native.Bool use eqb
 from native.List use get_elem?, length, set
 from std.Bool use Bool, cond, false, true
@@ -10,6 +10,10 @@ from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use Lift
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+pub use Rattle.core.specs.Traits.Clone as clone
+pub use Rattle.core.specs.Traits.Iterator as iter
+pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 pub mod Lemmas
 
@@ -89,6 +93,10 @@ mod _ {T : Type 0} where
   shrunk slab =
       let left = trimmed slab.slots in
       cond (eqb (length left) (length slab.slots)) slab (record { slots = left; vacant = vacant_from 0 left })
+
+-- A pair that `iter` gives.
+abbrev pub seen : {T : Type 0} → ℕ × RefValue T → ℕ × T
+seen (key, value) = (key, value.now)
 
 -- A slab that was lent, as it is and as it ends.
 abbrev pub SlabMut : Type 0 → Type 0

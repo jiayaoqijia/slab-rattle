@@ -1,0 +1,38 @@
+//! `slab[key]`
+
+use crate::Slab;
+use std::ops::{Index, IndexMut};
+
+impl<T> Index<usize> for Slab<T> {
+    type Output = T;
+
+    ghost index_gives = { λ slab key value. specs.get slab key ≡ Some value };
+
+    #[inline]
+    #[track_caller]
+    fn index(&self, key: usize) -> &T
+        panics_only_if { specs.get self.now key ≡ None }
+    {
+        match self.get(key) {
+            Some(value) => value,
+            None => panic!("invalid key"),
+        }
+    }
+}
+
+impl<T> IndexMut<usize> for Slab<T> {
+    ghost index_mut_gives = {
+        λ slab key found last after. (specs.get slab key ≡ Some found) × (after ≡ specs.changed slab key last)
+    };
+
+    #[inline]
+    #[track_caller]
+    fn index_mut(&mut self, key: usize) -> &mut T
+        panics_only_if { specs.get self.old key ≡ None }
+    {
+        match self.get_mut(key) {
+            Some(value) => value,
+            None => panic!("invalid key"),
+        }
+    }
+}
